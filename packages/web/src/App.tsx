@@ -8,7 +8,10 @@ import { GEAR, MONSTERS, type EventCard, type ItemDef, type MonsterDef, type Sce
 import { EVENTS, SCENARIOS } from "@tavern/engine/content";
 import { ApiError, api, attempt, getCampaignId, getStoredUser, getToken, onUnauthorized, setCampaignId, storeAuth, useServerMessages, useToasts } from "./api";
 import { Login } from "./screens/Login";
-import { Tavern } from "./screens/Tavern";
+import { World } from "./screens/World";
+import { Town } from "./screens/Town";
+import { Journal } from "./screens/Journal";
+import { Icon } from "./components/table/icons";
 import { Characters } from "./screens/Characters";
 import { CharacterCreate } from "./screens/CharacterCreate";
 import { CharacterSheetView } from "./screens/CharacterSheet";
@@ -28,7 +31,9 @@ export type Screen =
   | { name: "shop" }
   | { name: "welcome" }
   | { name: "campaign" }
-  | { name: "workshop" };
+  | { name: "workshop" }
+  | { name: "town" }
+  | { name: "journal" };
 
 export interface AppCtx {
   user: UserInfo;
@@ -65,7 +70,7 @@ function screenFromHash(): Screen {
     const [n, id] = h.split("/");
     if (n === "adventure" && id) return { name: "adventure", id };
     if (n === "sheet" && id) return { name: "sheet", id };
-    if (n === "characters" || n === "create" || n === "admin" || n === "shop" || n === "welcome" || n === "campaign" || n === "workshop") return { name: n };
+    if (n === "characters" || n === "create" || n === "admin" || n === "shop" || n === "welcome" || n === "campaign" || n === "workshop" || n === "town" || n === "journal") return { name: n };
   } catch { /* ignore */ }
   return { name: "tavern" };
 }
@@ -185,42 +190,58 @@ export function App() {
   }
 
   const ctx: AppCtx = { user, campaign, characters, companions, others, rewards, setRewards, refreshRewards, campaigns, campaignId, canCreate, switchCampaign, refreshCampaigns, refreshCampaign, refreshCharacters, go };
-  const nav = (s: Screen, label: string) => (
-    <button className={`navbtn ${screen.name === s.name ? "active" : ""}`} onClick={() => go(s)}>{label}</button>
-  );
+  const manager = campaign?.role === "owner" || campaign?.role === "site-admin";
+  const hasCampaign = campaigns !== null && campaigns.length > 0;
+  const RAIL: { s: Screen; icon: string; label: string; show?: boolean; match?: string[] }[] = [
+    { s: { name: "tavern" }, icon: "world", label: "World", match: ["tavern", "adventure"] },
+    { s: { name: "town" }, icon: "town", label: "Town" },
+    { s: { name: "characters" }, icon: "party", label: "Party", match: ["characters", "create", "sheet"] },
+    { s: { name: "journal" }, icon: "journal", label: "Journal" },
+    { s: { name: "shop" }, icon: "shop", label: "Curios" },
+    { s: { name: "campaign" }, icon: "campaign", label: "Campaign", show: manager },
+    { s: { name: "workshop" }, icon: "workshop", label: "Workshop", show: manager },
+    { s: { name: "admin" }, icon: "admin", label: "Admin", show: user.isAdmin },
+  ];
+  const fullBleed = screen.name === "tavern" || screen.name === "adventure";
+  const needsCampaign = !["characters", "create", "sheet", "shop", "admin"].includes(screen.name);
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand" onClick={() => go({ name: "tavern" })}>
+    <div className="table-shell">
+      <header className="table-head">
+        <button className="brand" onClick={() => go({ name: "tavern" })} title="Back to the world map">
           <LanternIcon />
           <span>
             <strong>{campaign?.world.tavern ?? "The Broken Lantern"}</strong>
-            <small>{campaign?.world.name ?? "Emberfall"}</small>
+            <small>{campaign?.campaign.name ?? campaign?.world.name ?? "Emberfall"}</small>
           </span>
-        </div>
-        <nav>
-          {nav({ name: "tavern" }, "Tavern")}
-          {nav({ name: "characters" }, "Characters")}
-          {nav({ name: "shop" }, "Curio Shop")}
-          {(campaign?.role === "owner" || campaign?.role === "site-admin") && nav({ name: "campaign" }, "Campaign")}
-          {(campaign?.role === "owner" || campaign?.role === "site-admin") && nav({ name: "workshop" }, "Workshop")}
-          {user.isAdmin && nav({ name: "admin" }, "Admin")}
-        </nav>
+        </button>
+        <CampaignSwitcher ctx={ctx} />
+        <div className="head-spacer" />
         <div className="userbox">
-          <CampaignSwitcher ctx={ctx} />
           {rewards && <button className="linkbtn embers-btn" onClick={() => go({ name: "shop" })} title="Embers — spend them in the Curio Shop">🔥 {rewards.embers}</button>}
           <DiceModeToggle />
           <SoundToggle />
-          <span>{user.name}</span>
+          <span className="who">{user.name}</span>
           <button className="linkbtn" onClick={logout}>Leave</button>
         </div>
       </header>
-      <main className="content">
-        {campaigns !== null && campaigns.length === 0 && !["characters", "create", "sheet", "shop"].includes(screen.name) && <Welcome ctx={ctx} />}
-        {screen.name === "welcome" && campaigns !== null && campaigns.length > 0 && <Welcome ctx={ctx} />}
+      <nav className="rail" aria-label="Main">
+        {RAIL.filter((r) => r.show !== false).map((r) => {
+          const active = (r.match ?? [r.s.name]).includes(screen.name);
+          return (
+            <button key={r.s.name} className={`rail-btn ${active ? "active" : ""}`} onClick={() => go(r.s)} aria-current={active ? "page" : undefined}>
+              <Icon name={r.icon} /><span>{r.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+      <main className={`stage ${fullBleed ? "bleed" : "page"} stage-${screen.name}`}>
+        {campaigns !== null && campaigns.length === 0 && needsCampaign && <Welcome ctx={ctx} />}
+        {screen.name === "welcome" && hasCampaign && <Welcome ctx={ctx} />}
         {screen.name === "campaign" && <CampaignPage ctx={ctx} />}
-        {screen.name === "tavern" && campaigns !== null && campaigns.length > 0 && <Tavern ctx={ctx} />}
+        {screen.name === "tavern" && hasCampaign && <World ctx={ctx} />}
+        {screen.name === "town" && hasCampaign && <Town ctx={ctx} />}
+        {screen.name === "journal" && hasCampaign && <Journal ctx={ctx} />}
         {screen.name === "characters" && <Characters ctx={ctx} />}
         {screen.name === "create" && <CharacterCreate ctx={ctx} />}
         {screen.name === "sheet" && <CharacterSheetView ctx={ctx} id={screen.id} />}

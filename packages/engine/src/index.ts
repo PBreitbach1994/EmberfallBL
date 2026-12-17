@@ -17,3 +17,4 @@ export * from "./rewards.js";
 export * from "./rules/death.js";
 export * from "./rules/spellcraft.js";
 export * from "./campaign/validate.js";
+export * from "./campaign/worldmap.js";

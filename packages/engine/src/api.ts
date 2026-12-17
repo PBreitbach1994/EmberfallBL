@@ -92,6 +92,7 @@ export interface AdventureView {
 export interface AdventureSummary {
   id: string;
   title: string;
+  scenarioId?: string;
   status: AdventureView["status"];
   dmMode: DmMode;
   party: { name: string; classId: ClassId; level: number; controller: "human" | "ai-player" }[];

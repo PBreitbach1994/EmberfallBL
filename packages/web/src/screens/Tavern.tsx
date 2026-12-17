@@ -96,14 +96,14 @@ export function Tavern({ ctx }: { ctx: AppCtx }) {
   );
 }
 
-const DIFFICULTIES = [
+export const DIFFICULTIES = [
   { id: "story", label: "Story", hint: "Relaxed: you'll almost always win. For learning the game or enjoying the tale." },
   { id: "normal", label: "Normal", hint: "Every fight leaves you bloodied; roughly 1 in 5 can go wrong." },
   { id: "hard", label: "Hard", hint: "Tougher, more accurate foes. Expect to lose some fights." },
   { id: "brutal", label: "Brutal", hint: "Reinforcements, and monsters finish off the fallen. Plan every turn." },
 ] as const;
 
-function DifficultyControl({ ctx }: { ctx: AppCtx }) {
+export function DifficultyControl({ ctx }: { ctx: AppCtx }) {
   const current = ctx.campaign?.campaign.settings.difficulty ?? "normal";
   const info = DIFFICULTIES.find((d) => d.id === current)!;
   if (!ctx.user.isAdmin) return <span title={info.hint}><Pill>Difficulty: {info.label}</Pill></span>;
@@ -111,7 +111,7 @@ function DifficultyControl({ ctx }: { ctx: AppCtx }) {
     <label className="pill" title={info.hint} style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
       Difficulty
       <select value={current} onChange={async (e) => {
-        try { await api("/api/campaign/settings", { method: "POST", body: { difficulty: e.target.value } }); await ctx.refreshCampaign(); } catch { /* toast shown by api */ }
+        try { await api("/campaign/settings", { method: "POST", body: { difficulty: e.target.value } }); await ctx.refreshCampaign(); } catch { /* toast shown by api */ }
       }}>
         {DIFFICULTIES.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
       </select>
@@ -127,7 +127,7 @@ function CampaignMap({ scenarios, onPick }: { scenarios: ScenarioSummary[]; onPi
   );
 }
 
-function AdventuresPanel({ ctx, onJoin }: { ctx: AppCtx; onJoin: (a: AdventureSummary) => void }) {
+export function AdventuresPanel({ ctx, onJoin }: { ctx: AppCtx; onJoin: (a: AdventureSummary) => void }) {
   const list = ctx.campaign?.adventures ?? [];
   const active = list.filter((a) => a.status === "exploring" || a.status === "combat");
   const recent = list.filter((a) => !(a.status === "exploring" || a.status === "combat")).slice(0, 5);
@@ -170,7 +170,7 @@ function charLine(s: CharacterSheet) {
   return `${CLASS_ICON[s.classId] ?? ""} ${s.name} — ${classLabel(s)} (${s.hp}/${s.maxHp} HP)`;
 }
 
-function StartAdventure({ ctx, scenario, onClose }: { ctx: AppCtx; scenario: ScenarioSummary; onClose: () => void }) {
+export function StartAdventure({ ctx, scenario, onClose }: { ctx: AppCtx; scenario: ScenarioSummary; onClose: () => void }) {
   const mine = ctx.characters.filter((c) => !c.dead && !c.retired);
   const companionPool = useMemo(() => {
     const ids = new Set<string>();
@@ -249,7 +249,7 @@ function StartAdventure({ ctx, scenario, onClose }: { ctx: AppCtx; scenario: Sce
   );
 }
 
-function JoinAdventure({ ctx, adv, onClose }: { ctx: AppCtx; adv: AdventureSummary; onClose: () => void }) {
+export function JoinAdventure({ ctx, adv, onClose }: { ctx: AppCtx; adv: AdventureSummary; onClose: () => void }) {
   const mine = ctx.characters.filter((c) => !c.dead && !c.retired);
   const [pick, setPick] = useState(mine[0]?.id ?? "");
   const join = async () => {
@@ -276,7 +276,7 @@ function costText(cost: Record<string, number | undefined> | undefined) {
   return Object.entries(cost).filter(([, v]) => v).map(([k, v]) => (k === "gold" ? `${v} gp` : `${v} ${k}`)).join(", ");
 }
 
-function TownPanel({ ctx }: { ctx: AppCtx }) {
+export function TownPanel({ ctx }: { ctx: AppCtx }) {
   const campaign = ctx.campaign!;
   const c = campaign.campaign;
   const mine = ctx.characters.filter((x) => !x.retired);

@@ -240,7 +240,7 @@ export class Game {
       .filter((a) => a.status === "exploring" || a.status === "combat" || Date.now() - a.updatedAt < 1000 * 60 * 60 * 24)
       .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30)
       .map((a) => ({
-        id: a.id, title: a.title, status: a.status, dmMode: a.dmMode, openSeats: a.openSeats, autonomous: a.autonomous, updatedAt: a.updatedAt,
+        id: a.id, title: a.title, scenarioId: a.scenarioId, status: a.status, dmMode: a.dmMode, openSeats: a.openSeats, autonomous: a.autonomous, updatedAt: a.updatedAt,
         hostName: this.store.users.get(a.hostUserId)?.name ?? "AI",
         party: a.party.map((p) => { const s = this.store.characters.get(p.characterId)!; return { name: s?.name ?? "?", classId: s?.classId ?? "fighter", level: s?.level ?? 1, controller: p.controller.kind === "human" ? "human" as const : "ai-player" as const }; }),
       }));
