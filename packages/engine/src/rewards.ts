@@ -59,7 +59,7 @@ export const REWARDS: RewardItem[] = [
 
   // ---------------------------------------------------------------- story perks
   { id: "story:map", kind: "story", name: "Pathfinder's Map", price: 30, consumable: true, max: 3,
-    description: "Skip the road event on your next adventure. Tick it in the Start Adventure dialog." },
+    description: "Spend it when you set out: the party travels by safe roads — no ambushes or road events on the trek." },
   { id: "story:inspiration", kind: "story", name: "Inspiration Draught", price: 40, consumable: true, max: 3, needsCharacter: true,
     description: "Give one of your heroes Heroic Inspiration: their next failed check is rerolled." },
   { id: "story:epithet", kind: "story", name: "Hero's Epithet", price: 50, needsCharacter: true, needsText: true,

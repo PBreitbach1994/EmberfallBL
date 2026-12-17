@@ -1,6 +1,6 @@
 // The company's journal: the chronicle of what happened, the Wall of Lanterns, and what's known of the world.
 import { useState } from "react";
-import { CLASSES } from "@tavern/engine";
+import { CLASSES, LANDMARKS } from "@tavern/engine";
 import type { AppCtx } from "../App";
 import { CLASS_ICON } from "../components/ui";
 
@@ -55,6 +55,10 @@ export function Journal({ ctx }: { ctx: AppCtx }) {
         <div className="book-page">
           <h2>{campaign.world.name}</h2>
           {campaign.world.overview.split(/\n+/).map((p, i) => <p key={i} className="prose">{p}</p>)}
+          <h3>Places found ({(c.discovered ?? []).length} of {LANDMARKS.length})</h3>
+          {(c.discovered ?? []).length ? (
+            <ul>{LANDMARKS.filter((l) => c.discovered?.includes(l.id)).map((l) => <li key={l.id}><strong>{l.name}</strong> <span className="muted small">— {l.description}</span></li>)}</ul>
+          ) : <p className="muted">Nothing yet. Travel the Marches — the careful pace spots more.</p>}
           <h3>Deeds done</h3>
           {done.length ? <ul>{done.map((s) => <li key={s.id}><strong>{s.name}</strong> <span className="muted small">— {s.location}</span></li>)}</ul> : <p className="muted">None yet.</p>}
           {c.flags.length > 0 && <><h3>What the Marches remember</h3><p className="small muted">{c.flags.map((f) => f.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()).join(" · ")}</p></>}

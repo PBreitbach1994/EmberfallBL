@@ -71,11 +71,20 @@ function curve(points: { x: number; y: number }[]): string {
   return d + ` T${last.x} ${last.y}`;
 }
 
-export function HexMap({ pins, selectedId, onPick, winter, children }: {
+export interface MapRoute { path: { q: number; r: number }[]; at: number; destination: string }
+
+export function HexMap({ pins, selectedId, onPick, winter, children, discovered, route, zoom = 0.82 }: {
   pins: MapPin[]; selectedId?: string | null; onPick: (pin: MapPin) => void; winter?: boolean; children?: ReactNode;
+  /** landmark ids the company has found; others show as unexplored */
+  discovered?: string[];
+  /** a party's trek: the road walked, where they are, and where they're going */
+  route?: MapRoute;
+  /** how much of the map's width to show at first */
+  zoom?: number;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
-  const home = useMemo(() => { const c = hexCenter(TOWN_HEX.q, TOWN_HEX.r); const w = MAP_W * 0.82; const h = MAP_H * 0.82; return { x: c.x - w / 2, y: c.y - h / 2, w, h }; }, []);
+  const focus = route ? route.path[Math.min(route.at, route.path.length - 1)] : TOWN_HEX;
+  const home = useMemo(() => { const c = hexCenter(focus.q, focus.r); const w = MAP_W * zoom; const h = MAP_H * zoom; return { x: c.x - w / 2, y: c.y - h / 2, w, h }; }, [focus.q, focus.r, zoom]);
   const [vb, setVb] = useState(home);
   const drag = useRef<{ x: number; y: number; vb: typeof vb; moved: boolean } | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -108,6 +117,10 @@ export function HexMap({ pins, selectedId, onPick, winter, children }: {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  useEffect(() => {
+    if (!route) return;
+    setVb((v) => { const c = hexCenter(focus.q, focus.r); return clamp({ ...v, x: c.x - v.w / 2, y: c.y - v.h / 2 }); });
+  }, [route ? route.at : -1]); // eslint-disable-line react-hooks/exhaustive-deps
   const zoomAt = (factor: number, cx?: number, cy?: number) => setVb((v) => {
     const px = cx ?? v.x + v.w / 2, py = cy ?? v.y + v.h / 2;
     const w = v.w * factor, h = v.h * factor;
@@ -187,18 +200,36 @@ export function HexMap({ pins, selectedId, onPick, winter, children }: {
           {REGION_LABELS.map((l) => { const c = hexCenter(l.at[0], l.at[1]); return <text key={l.text} x={c.x} y={c.y} style={{ fontSize: l.size ?? 5.2 }}>{l.text}</text>; })}
         </g>
         <g className="hm-landmarks">
-          {LANDMARKS.map((l) => { const c = hexCenter(l.q, l.r); return (
-            <g key={l.id} transform={`translate(${c.x} ${c.y})`} className={`lm lm-${l.kind}`}>
-              <title>{`${l.name} — ${l.description}`}</title>
-              <circle r={3.6} /><text y={1.6}>{({ ruin: "♜", shrine: "✚", camp: "⛺", crossing: "⚓", tower: "♖", stones: "⁂" } as Record<string, string>)[l.kind]}</text>
-            </g>
-          ); })}
+          {LANDMARKS.map((l) => {
+            const c = hexCenter(l.q, l.r);
+            const known = !discovered || discovered.includes(l.id);
+            return (
+              <g key={l.id} transform={`translate(${c.x} ${c.y})`} className={`lm lm-${l.kind} ${known ? "" : "lm-unknown"}`}>
+                <title>{known ? `${l.name} — ${l.description}` : "Unexplored — travel near it to find out what's here"}</title>
+                <circle r={3.6} /><text y={1.6}>{known ? ({ ruin: "♜", shrine: "✚", camp: "⛺", crossing: "⚓", tower: "♖", stones: "⁂" } as Record<string, string>)[l.kind] : "?"}</text>
+                {known && discovered && <text y={7.2} className="lm-name">{l.name}</text>}
+              </g>
+            );
+          })}
         </g>
         <g className="hm-town" transform={`translate(${town.x} ${town.y})`}>
           <circle r={14} fill="url(#hmGlow)" />
           <path d="M-7 4 V-2 L-3.5 -5.5 L0 -2 V4 M0 4 V-4 L4 -7.5 L8 -4 V4 Z M-9 4 H10" className="town-shape" />
           <text y={13} className="town-label">Emberfall</text>
         </g>
+        {route && (() => {
+          const pts = route.path.map((h) => hexCenter(h.q, h.r));
+          const walked = pts.slice(0, route.at + 1);
+          const here = pts[Math.min(route.at, pts.length - 1)], dest = pts[pts.length - 1];
+          return (
+            <g className="trek-route" pointerEvents="none">
+              <path d={curve(pts)} className="route-ahead" />
+              {walked.length > 1 && <path d={curve(walked)} className="route-walked" />}
+              <g transform={`translate(${dest.x} ${dest.y})`} className="route-dest"><path d="M0 0 V-12 L8 -9 L0 -6" /><text y={6.5}>{route.destination}</text></g>
+              <g transform={`translate(${here.x} ${here.y})`} className="party-marker"><circle r={7} className="halo" /><circle r={4.2} /><text y={1.7}>⚑</text></g>
+            </g>
+          );
+        })()}
         <g className="hm-pins">
           {pins.map((p) => {
             const c = hexCenter(p.q, p.r);

@@ -151,6 +151,8 @@ export interface BuildingDef {
 }
 
 export interface CampaignState {
+  /** landmarks the company has found on its treks (ids from LANDMARKS) */
+  discovered?: string[];
   id: string;
   name: string;
   createdAt: number;

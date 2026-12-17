@@ -5,3 +5,4 @@ dist/
 .env
 /data/
 .claude/worktrees/
+e2e-shots/

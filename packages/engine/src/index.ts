@@ -18,3 +18,4 @@ export * from "./rules/death.js";
 export * from "./rules/spellcraft.js";
 export * from "./campaign/validate.js";
 export * from "./campaign/worldmap.js";
+export * from "./campaign/trek.js";

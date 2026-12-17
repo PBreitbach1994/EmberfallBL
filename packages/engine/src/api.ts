@@ -1,3 +1,4 @@
+import type { TrekView } from "./campaign/trek.js";
 // Shared contract between the server and the web client.
 import type { AbilityScores, CharacterSheet, ClassId, CombatCommand, EncounterState, LogEntry, Skill, Ability, Point } from "./types.js";
 import type { CampaignState, BuildingDef, CampaignSettings } from "./campaign/types.js";
@@ -74,8 +75,10 @@ export interface AdventureView {
   hostUserId: string;
   dmUserId?: string;
   autonomous?: boolean;
-  /** pending road event before the scenario begins */
+  /** pending road event (drawn on the trek) */
   event?: { id: string; title: string; text: string; options: OptionView[] };
+  /** the overland journey to the job, while it lasts */
+  trek?: TrekView;
   node: { id: string; title: string; narration: string; options: OptionView[]; npcs: { name: string; role: string }[] } | null;
   /** DM-only info (human DM sees this) */
   dmInfo?: { dmNotes?: string; hiddenOptions: OptionView[]; nodes: { id: string; title: string }[]; npcs: { name: string; role: string; personality: string; secrets?: string[] }[] };
@@ -140,6 +143,9 @@ export type AdventureAction =
   | { kind: "takeOver"; characterId: string }
   | { kind: "release"; characterId: string }
   | { kind: "retreat" }
+  // treks
+  | { kind: "travel"; pace?: "careful" | "normal" | "fast" }
+  | { kind: "camp"; choice: "rest" | "forage" | "pressOn" }
   // human DM tools
   | { kind: "dmNarrate"; text: string }
   | { kind: "dmGoto"; nodeId: string }
@@ -156,7 +162,9 @@ export interface NewAdventureRequest {
   dmMode: DmMode;               // "ai" (Claude DM), "scripted" (no API key), "human" (requester DMs)
   openSeats: number;            // seats friends may join
   autonomous?: boolean;         // AI-only party plays on its own
-  useMap?: boolean;             // spend a Pathfinder's Map to skip the road event
+  useMap?: boolean;             // spend a Pathfinder's Map: safe roads on the trek
+  /** marching pace for the trek */
+  pace?: "careful" | "normal" | "fast";
 }
 
 export type ServerMessage =

@@ -107,6 +107,8 @@ export function createCharacter(input: CharacterCreationInput, id: string): Char
   const pkg = cls.equipment.find((p) => p.id === input.equipmentPackage) ?? cls.equipment[0];
   const inventory = [...pkg.items.map((i) => ({ ...i })), ...bg.equipment.map((i) => ({ ...i }))];
   if (!inventory.some((i) => i.itemId === "potionHealing")) inventory.push({ itemId: "potionHealing", qty: 1 });
+  // three days of trail food for the first trek
+  if (!inventory.some((i) => i.itemId === "rations")) inventory.push({ itemId: "rations", qty: 3 });
 
   // Spells
   let cantrips: string[] = [];

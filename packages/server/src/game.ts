@@ -14,7 +14,7 @@ import { addMember, currentCampaignId, newJoinCode } from "./campaigns.js";
 import { Rewards } from "./rewards.js";
 import { ContentService } from "./content.js";
 import { setLoreProvider } from "./dm.js";
-import { DEFAULT_DICE, EMBER_RULES } from "@tavern/engine";
+import { DEFAULT_DICE, EMBER_RULES, makeCamp, partyRations, routeToScenario, startTrek, travelDay, trekView } from "@tavern/engine";
 
 /** id of the original single campaign (kept so existing saves carry on) */
 export const LEGACY_CAMPAIGN_ID = "emberfall";
@@ -207,7 +207,8 @@ export class Game {
       id: adv.id, title: adv.title, scenarioId: adv.scenarioId, status: adv.status, dmMode: adv.dmMode, hostUserId: adv.hostUserId,
       dmUserId: adv.dmUserId, autonomous: adv.autonomous, openSeats: adv.openSeats, summary, diceSkins,
       event: card ? { id: card.id, title: card.title, text: card.text, options: eventOptions(adv, ctx, card) } : undefined,
-      node: node ? {
+      trek: adv.trek && !adv.trek.announced ? trekView(adv, ctx) : undefined,
+      node: node && !(adv.trek && adv.trek.phase !== "arrived") ? {
         id: node.id, title: node.title, narration: adv.narration[node.id] ?? node.text,
         options: adv.pendingEvent ? [] : visibleOptions(adv, ctx), npcs: (node.npcs ?? []).map((n) => ({ name: n.name, role: n.role })),
       } : null,
@@ -279,18 +280,18 @@ export class Game {
     });
     adv.openSeats = Math.max(0, Math.min(4, req.openSeats ?? 0));
     for (const p of party) { const s = this.store.characters.get(p.characterId)!; s.activeAdventureId = adv.id; }
-    // Frosthaven-style road event on the way (the tutorial starts in the tavern itself)
-    if (scenario.id !== "cellar") {
-      if (req.useMap && this.rewards.spendMap(user)) adv.log.push(logEntry("system", `🗺 ${user.name}'s Pathfinder's Map leads the party around trouble on the road.`));
-      else adv.pendingEvent = this.drawRoadEvent(campaign);
-    }
-    if (adv.pendingEvent) {
-      const card = EVENTS[adv.pendingEvent];
-      adv.log.push(logEntry("system", `🛤 On the road: ${card.title}`));
-      adv.log.push(logEntry("narration", card.text, undefined, { authored: true }));
+    // the trek to the job, across the hex map (jobs in Emberfall itself start right away)
+    const actx = { campaign, scenario, characters: this.store.characters };
+    if (routeToScenario(scenario.mapPosition, scenario.location).length) {
+      const safe = !!req.useMap && this.rewards.spendMap(user);
+      if (safe) adv.log.push(logEntry("system", `🗺 ${user.name}'s Pathfinder's Map leads the party along safe roads.`));
+      if (startTrek(adv, actx, { safe, pace: req.pace })) {
+        // the first scene's heading belongs to the arrival, not the departure
+        adv.log = adv.log.filter((e) => !(e.kind === "system" && (e.data as { nodeId?: string } | undefined)?.nodeId === adv.nodeId));
+      }
     }
     this.store.saveAdventure(adv);
-    await this.afterChange(adv, { prevNode: undefined, prevStatus: "exploring", announceNode: !adv.pendingEvent });
+    await this.afterChange(adv, { prevNode: undefined, prevStatus: "exploring", announceNode: !adv.trek });
     this.save(adv);
     if (adv.autonomous) setTimeout(() => this.runAutonomous(adv.id), 500);
     this.broadcastCampaign();
@@ -359,8 +360,37 @@ export class Game {
           await this.afterChange(adv, { prevNode: undefined, prevStatus, announceNode: true });
           break;
         }
+        case "travel": {
+          if (!inParty && !isDm) throw bad("Only party members can lead the way.");
+          if (!adv.trek || adv.trek.phase !== "travel") throw bad("The party isn't on the road right now.");
+          if (adv.pendingEvent) throw bad("Deal with what's on the road first.");
+          if (adv.encounter) throw bad("Finish the fight first.");
+          let r;
+          try { r = travelDay(adv, ctx, action.pace); } catch (e) { throw bad((e as Error).message); }
+          if (r.event === "card") {
+            const id = this.drawRoadEvent(ctx.campaign);
+            if (id) {
+              adv.pendingEvent = id;
+              const card = EVENTS[id];
+              adv.log.push(logEntry("system", `🛤 On the road: ${card.title}`));
+              adv.log.push(logEntry("narration", card.text, undefined, { authored: true }));
+            }
+          }
+          this.store.saveCampaign(ctx.campaign);
+          await this.afterChange(adv, { prevNode, prevStatus });
+          break;
+        }
+        case "camp": {
+          if (!inParty && !isDm) throw bad("Only party members can choose.");
+          if (!adv.trek || adv.trek.phase !== "camp") throw bad("It isn't time to make camp.");
+          if (!["rest", "forage", "pressOn"].includes(action.choice)) throw bad("Choose how to spend the night.");
+          try { makeCamp(adv, ctx, action.choice, characterId); } catch (e) { throw bad((e as Error).message); }
+          await this.afterChange(adv, { prevNode, prevStatus });
+          break;
+        }
         case "choose": {
           if (adv.pendingEvent) throw bad("Resolve the road event first.");
+          if (adv.trek && adv.trek.phase !== "arrived") throw bad("You're still on the road.");
           if (!inParty && !isDm) throw bad("Only party members can choose.");
           if (adv.dmMode === "human" && !isDm) {
             // with a human DM, players propose; the DM resolves
@@ -380,7 +410,7 @@ export class Game {
           const s = characterId ? this.store.characters.get(characterId) : undefined;
           if (!s || !controls(member)) throw bad("Speak as one of your characters in this party.");
           adv.log.push(logEntry("dialogue", `${s.name}: ${text}`, s.id));
-          if (adv.dmMode === "ai" && adv.status === "exploring" && !adv.pendingEvent) {
+          if (adv.dmMode === "ai" && adv.status === "exploring" && !adv.pendingEvent && !(adv.trek && adv.trek.phase !== "arrived")) {
             this.thinking.add(adv.id);
             this.push(adv);
             try {
@@ -538,7 +568,16 @@ export class Game {
   /** Narrate new scenes, kick off AI turns, and finalise ended scenarios. */
   private async afterChange(adv: AdventureState, o: { prevNode?: string; prevStatus: AdventureState["status"]; announceNode?: boolean }) {
     const ctx = this.ctx(adv);
-    const nodeChanged = o.announceNode || (o.prevNode !== undefined && o.prevNode !== adv.nodeId);
+    const onTrek = !!adv.trek && adv.trek.phase !== "arrived";
+    // arriving at the end of a trek opens the scenario's first scene
+    let arrive = false;
+    if (adv.trek?.phase === "arrived" && !adv.trek.announced && !adv.encounter && !adv.pendingEvent && adv.status === "exploring") {
+      adv.trek.announced = true;
+      arrive = true;
+      const first = currentNode(adv, ctx);
+      adv.log.push(logEntry("system", `◆ ${first.title}`, undefined, { nodeId: first.id }));
+    }
+    const nodeChanged = !onTrek && (arrive || o.announceNode || (o.prevNode !== undefined && o.prevNode !== adv.nodeId));
     if (nodeChanged && !adv.pendingEvent) {
       const node = currentNode(adv, ctx);
       if (adv.dmMode === "ai" && !adv.narration[node.id]) {
@@ -652,6 +691,16 @@ export class Game {
             const pick = this.heuristicOption(adv, ctx, card.options);
             resolveEvent(adv, ctx, card, pick?.id ?? card.options[0].id);
             await this.afterChange(adv, { prevNode: undefined, prevStatus, announceNode: true });
+          } else if (adv.trek && adv.trek.phase !== "arrived") {
+            if (adv.trek.phase === "travel") {
+              const r = travelDay(adv, ctx);
+              if (r.event === "card") { const id = this.drawRoadEvent(ctx.campaign); if (id) { adv.pendingEvent = id; const card = EVENTS[id]; adv.log.push(logEntry("system", `🛤 On the road: ${card.title}`)); adv.log.push(logEntry("narration", card.text, undefined, { authored: true })); } }
+            } else {
+              const sheets = adv.party.map((p) => this.store.characters.get(p.characterId)!).filter((s) => s && !s.dead);
+              makeCamp(adv, ctx, partyRations(sheets) >= sheets.length ? "rest" : "forage");
+            }
+            this.store.saveCampaign(ctx.campaign);
+            await this.afterChange(adv, { prevNode, prevStatus });
           } else {
             const companions = adv.party.map((p) => this.store.characters.get(p.characterId)!).filter((s) => s && !s.dead);
             const speaker = companions[step % Math.max(1, companions.length)];

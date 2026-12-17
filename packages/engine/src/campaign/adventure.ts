@@ -14,6 +14,7 @@ import type { Combatant } from "../types.js";
 import { BALANCE } from "./content/balance.js";
 import type { CampaignState, Difficulty, Effect, EncounterDef, EventCard, Outcome, Scenario, SceneCheck, SceneNode, SceneOption } from "./types.js";
 import { SKILL_ABILITY } from "../data/origins.js";
+import type { TrekState } from "./trek.js";
 
 export interface PartyMember {
   characterId: string;
@@ -50,6 +51,10 @@ export interface AdventureState {
   title: string;
   /** a road event drawn before the scenario begins (Frosthaven-style) */
   pendingEvent?: string;
+  /** the overland journey to the scenario (Phase 2 treks) */
+  trek?: TrekState;
+  /** a battle on the road (ambush); settles back into the trek instead of the scenario */
+  trekEncounter?: EncounterDef;
   openSeats: number;
   /** Embers paid out to each human player when the adventure ended (userId -> amount) */
   embersAwarded?: Record<string, number>;
@@ -86,10 +91,10 @@ export function currentNode(adv: AdventureState, ctx: AdventureContext): SceneNo
   return n;
 }
 
-function partySheets(adv: AdventureState, ctx: AdventureContext): CharacterSheet[] {
+export function partySheets(adv: AdventureState, ctx: AdventureContext): CharacterSheet[] {
   return adv.party.map((p) => ctx.characters.get(p.characterId)).filter((c): c is CharacterSheet => !!c);
 }
-function aliveSheets(adv: AdventureState, ctx: AdventureContext) {
+export function aliveSheets(adv: AdventureState, ctx: AdventureContext) {
   return partySheets(adv, ctx).filter((c) => !c.dead);
 }
 
@@ -451,7 +456,8 @@ export function settleEncounter(adv: AdventureState, ctx: AdventureContext): boo
   const enc = adv.encounter;
   if (!enc || enc.status === "active") return false;
   const node = currentNode(adv, ctx);
-  const def = node.encounter;
+  const def = adv.trekEncounter ?? node.encounter;
+  adv.trekEncounter = undefined;
   // write back PCs
   for (const c of enc.combatants.filter((c) => c.characterId)) {
     const s = ctx.characters.get(c.characterId!);

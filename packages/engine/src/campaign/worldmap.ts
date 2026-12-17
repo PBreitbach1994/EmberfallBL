@@ -2,11 +2,12 @@
 // web can draw it and the trek rules (Phase 2) can walk it. Geography follows the campaign's lore:
 // the Frostbound Peaks to the north, the Ashwood to the west, the Greywater river running north-east to
 // south, the Barrow Hills in the south-east, the Mirelands in the south-west and Emberfall in the middle.
+import type { Effect } from "./types.js";
 
 export type Terrain = "plains" | "farmland" | "forest" | "hills" | "mountains" | "marsh" | "water";
 
 export interface HexTile { q: number; r: number; terrain: Terrain; region: string; river?: boolean; road?: boolean }
-export interface Landmark { id: string; name: string; q: number; r: number; kind: "ruin" | "shrine" | "camp" | "crossing" | "tower" | "stones"; description: string }
+export interface Landmark { id: string; name: string; q: number; r: number; kind: "ruin" | "shrine" | "camp" | "crossing" | "tower" | "stones"; description: string; found: string; reward: Effect[] }
 
 export const WORLD_COLS = 30;
 export const WORLD_ROWS = 20;
@@ -67,12 +68,26 @@ export const TOWN_HEX = hexFromPercent([50, 52]);
 const RIVER_POINTS: [number, number][] = [[98, 30], [82, 38], [68, 46], [60, 58], [55, 70], [50, 82], [42, 100]];
 
 export const LANDMARKS: Landmark[] = [
-  { id: "oldKeep", name: "The Old Keep", ...hexFromPercent([84, 47]), kind: "ruin", description: "The black keep of Valdren's last king. The fog comes from here." },
-  { id: "watchtower", name: "Broken Watchtower", ...hexFromPercent([30, 15]), kind: "tower", description: "A toppled signal tower on the old north road." },
-  { id: "stones", name: "The Nine Stones", ...hexFromPercent([12, 64]), kind: "stones", description: "A ring of standing stones the Ashwood will not grow over." },
-  { id: "ferry", name: "Greywater Ferry", ...hexFromPercent([61, 60]), kind: "crossing", description: "A rope ferry, and the only safe crossing for miles." },
-  { id: "shrine", name: "Dawnfather's Wayshrine", ...hexFromPercent([70, 80]), kind: "shrine", description: "A roadside shrine where travellers leave a candle." },
-  { id: "camp", name: "Trapper's Camp", ...hexFromPercent([38, 30]), kind: "camp", description: "A seasonal camp of trappers and prospectors." },
+  { id: "oldKeep", name: "The Old Keep", ...hexFromPercent([84, 47]), kind: "ruin", description: "The black keep of Valdren's last king. The fog comes from here.",
+    found: "Through the fog the Old Keep rises, black and roofless. Something in the gatehouse still keeps watch; the party marks the way and leaves before it notices them.", reward: [{ kind: "xp", amount: 60 }, { kind: "flag", flag: "sawOldKeep" }] },
+  { id: "watchtower", name: "Broken Watchtower", ...hexFromPercent([30, 15]), kind: "tower", description: "A toppled signal tower on the old north road.",
+    found: "A signal tower lies broken across the old north road. In its rubble: a soldier's strongbox, rusted shut, and a view of half the Marches.", reward: [{ kind: "xp", amount: 40 }, { kind: "gold", amount: 25 }] },
+  { id: "stones", name: "The Nine Stones", ...hexFromPercent([12, 64]), kind: "stones", description: "A ring of standing stones the Ashwood will not grow over.",
+    found: "Nine grey stones stand in a clearing the forest will not touch. Resting a hand on the tallest, each of you feels old warmth, like a hearth remembered.", reward: [{ kind: "xp", amount: 50 }, { kind: "heal", dice: "2d8", who: "all" }, { kind: "flag", flag: "touchedNineStones" }] },
+  { id: "ferry", name: "Greywater Ferry", ...hexFromPercent([61, 60]), kind: "crossing", description: "A rope ferry, and the only safe crossing for miles.",
+    found: "Old Hobb's rope ferry creaks across the Greywater. He takes you over for a story and points out where the river is fordable.", reward: [{ kind: "xp", amount: 25 }, { kind: "flag", flag: "knowsFerry" }] },
+  { id: "shrine", name: "Dawnfather's Wayshrine", ...hexFromPercent([70, 80]), kind: "shrine", description: "A roadside shrine where travellers leave a candle.",
+    found: "A weathered wayshrine to the Dawnfather, candle stubs still warm. You light one of your own; the road feels a little safer.", reward: [{ kind: "xp", amount: 30 }, { kind: "rest", type: "short" }] },
+  { id: "camp", name: "Trapper's Camp", ...hexFromPercent([38, 30]), kind: "camp", description: "A seasonal camp of trappers and prospectors.",
+    found: "Smoke and dogs and dried meat: a trappers' camp. They trade you rations for news from town and warn you about the wolves.", reward: [{ kind: "xp", amount: 25 }, { kind: "item", itemId: "rations", qty: 4 }] },
+  { id: "barrow", name: "The King's Barrow", ...hexFromPercent([86, 84]), kind: "ruin", description: "A grass-grown burial mound with a sealed stone door.",
+    found: "A great barrow, its stone door sealed with Valdren's sunburst. Grave-goods lie scattered where robbers fled in a hurry.", reward: [{ kind: "xp", amount: 50 }, { kind: "material", id: "relic", qty: 1 }] },
+  { id: "mill", name: "Drowned Mill", ...hexFromPercent([24, 92]), kind: "ruin", description: "A mill half-sunk in the Mirelands.",
+    found: "A waterwheel turns slowly in the marsh, driving nothing. The miller's tools are still good iron.", reward: [{ kind: "xp", amount: 35 }, { kind: "material", id: "iron", qty: 1 }] },
+  { id: "hermit", name: "The Hermit's Hollow", ...hexFromPercent([6, 36]), kind: "camp", description: "A hut of woven branches deep in the Ashwood.",
+    found: "A hermit with moss in her beard shares tea that tastes of pine. She knows every path in the Ashwood, and now so do you.", reward: [{ kind: "xp", amount: 35 }, { kind: "material", id: "herbs", qty: 2 }, { kind: "flag", flag: "metHermit" }] },
+  { id: "pass", name: "Ravensgate Pass", ...hexFromPercent([62, 16]), kind: "tower", description: "A cairn-marked pass into the Frostbound Peaks.",
+    found: "Cairns mark the safe way up into the peaks. Someone has been keeping them; someone who doesn't want travellers lost.", reward: [{ kind: "xp", amount: 45 }, { kind: "flag", flag: "knowsRavensgate" }] },
 ];
 
 function baseTerrain(q: number, r: number): { terrain: Terrain; region: string } {

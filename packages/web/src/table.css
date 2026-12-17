@@ -323,3 +323,39 @@ button.big { font-size: 1.05rem; padding: 0.6em 1.3em; }
 .story-page .log-system { color: #6a5034; }
 .story-page .log-system::before, .story-page .log-system::after { background: linear-gradient(90deg, transparent, #8a6a40, transparent); }
 .story-page .log-narration.dropcap::first-letter { color: #8a3a12; text-shadow: none; }
+
+/* ---------------------------------------------------------------- treks */
+.trek-map { position: relative; height: clamp(240px, 42vh, 420px); margin: 0 calc(-1 * clamp(14px, 3vw, 40px)) 0.8em; border-bottom: 2px solid #6a4a28; }
+.trek-map .hexmap-wrap { position: absolute; inset: 0; }
+.trek-map .map-zoom { right: 10px; bottom: 10px; }
+.route-ahead { fill: none; stroke: #8a3a12; stroke-width: 1.4; stroke-dasharray: 2.5 2; opacity: 0.8; }
+.route-walked { fill: none; stroke: #e0782e; stroke-width: 2.4; stroke-linecap: round; filter: drop-shadow(0 0 2px rgba(255, 170, 80, 0.8)); }
+.route-dest path { fill: #c8503f; stroke: #3a1d08; stroke-width: 0.8; }
+.route-dest text { font-family: var(--display); font-size: 4.6px; font-weight: 700; text-anchor: middle; fill: #2b1606; paint-order: stroke; stroke: rgba(250, 238, 210, 0.92); stroke-width: 1.5; }
+.party-marker circle { fill: #4f8fd1; stroke: #fff; stroke-width: 0.9; }
+.party-marker .halo { fill: rgba(79, 143, 209, 0.25); stroke: none; animation: halo 2s ease-in-out infinite; }
+@keyframes halo { 50% { transform: scale(1.35); opacity: 0.4; } }
+.party-marker text { font-size: 4.8px; text-anchor: middle; fill: #fff; }
+.lm-unknown circle { fill: rgba(240, 230, 205, 0.55); stroke-dasharray: 1 1; }
+.lm-unknown text { fill: #6a5034; font-weight: 700; }
+.lm .lm-name { font-family: var(--display); font-size: 3.4px; fill: #3a1d08; paint-order: stroke; stroke: rgba(250, 238, 210, 0.85); stroke-width: 1.1; }
+
+.trek-status { gap: 0.4em 0.5em; }
+.trek-chip { font-size: 0.82rem; padding: 0.1em 0.65em; border-radius: 999px; background: rgba(255, 255, 255, 0.06); border: 1px solid #5b4330; color: var(--text); white-space: nowrap; }
+.trek-chip.warn { border-color: var(--warn); color: var(--warn); }
+.trek-chip.good { border-color: var(--good); color: #b7e3a6; }
+.trek-travel { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; }
+.pace-picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; flex: 1 1 420px; }
+.pace { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 0.5em 0.7em; border-radius: 10px; background: rgba(255, 255, 255, 0.04); border: 1px solid #5b4330; color: var(--text); cursor: pointer; line-height: 1.25; }
+.pace strong { font-family: var(--display); font-size: 0.9rem; }
+.pace span { font-size: 0.78rem; color: var(--muted); }
+.pace.on { border-color: var(--ember); background: rgba(224, 120, 46, 0.14); box-shadow: inset 0 0 10px rgba(224, 120, 46, 0.2); }
+.travel-btn { flex: 0 0 auto; min-width: 170px; }
+.trek-plan { margin: 0.7em 0; padding: 0.6em 0.8em; border: 1px solid #5b4330; border-radius: 10px; background: rgba(255, 255, 255, 0.03); }
+.trek-plan-head { margin-bottom: 0.4em; }
+.pace-picker.small .pace span { display: none; }
+@media (max-width: 760px) {
+  .pace span { display: none; }
+  .travel-btn { flex: 1 1 100%; }
+  .trek-map { height: 34vh; }
+}

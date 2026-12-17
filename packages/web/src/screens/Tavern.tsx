@@ -2,6 +2,7 @@ import { TavernScene, CampaignMapArt, BuildingArt } from "../components/art/Tave
 import { Portrait } from "../components/art/Portrait";
 import { useMemo, useState } from "react";
 import type { AdventureSummary, AdventureView, CharacterSheet, NewAdventureRequest, ScenarioSummary } from "@tavern/engine";
+import { PACES, estimateDays, partyRations, routeToScenario, type Pace } from "@tavern/engine";
 import { CLASSES, itemName, RAISE_DEAD_DAYS, daysDead, phoenixAllowed, raiseDeadCost, resurrectionCost } from "@tavern/engine";
 import type { AppCtx } from "../App";
 import { api, attempt, toast } from "../api";
@@ -186,6 +187,8 @@ export function StartAdventure({ ctx, scenario, onClose }: { ctx: AppCtx; scenar
   const maps = ctx.rewards?.consumables["story:map"] ?? 0;
   const [useMap, setUseMap] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [pace, setPace] = useState<Pace>("normal");
+  const route = useMemo(() => routeToScenario(scenario.mapPosition, scenario.location), [scenario]);
   const max = ctx.campaign?.campaign.settings.maxPartySize ?? 6;
   const total = (autonomous ? 0 : heroes.length) + comps.length + seats;
 
@@ -200,6 +203,7 @@ export function StartAdventure({ ctx, scenario, onClose }: { ctx: AppCtx; scenar
       openSeats: autonomous ? 0 : seats,
       autonomous,
       useMap: useMap && maps > 0 && !autonomous,
+      pace,
     };
     const r = await attempt(() => api<{ view: AdventureView }>("/adventures", { body }));
     setBusy(false);
@@ -210,7 +214,28 @@ export function StartAdventure({ ctx, scenario, onClose }: { ctx: AppCtx; scenar
     <Modal title={`Take the job: ${scenario.name}`} onClose={onClose} wide>
       <p className="hook">“{scenario.hook.replace(/^["“]+|["”]+$/g, "")}”</p>
       <p>{scenario.summary}</p>
-      {maps > 0 && !autonomous && scenario.id !== "cellar" && <label className="check"><input type="checkbox" checked={useMap} onChange={(e) => setUseMap(e.target.checked)} /> 🗺 Use a Pathfinder's Map — skip the road event ({maps} left)</label>}
+      {route.length > 0 && (() => {
+        const days = estimateDays(route, pace);
+        const members = [...(autonomous ? [] : heroes), ...comps].map((id) => [...ctx.characters, ...ctx.companions].find((c) => c.id === id)).filter((c): c is CharacterSheet => !!c);
+        const packed = partyRations(members);
+        const need = Math.max(0, days - 1) * members.length;
+        return (
+          <div className="trek-plan">
+            <div className="trek-plan-head"><strong>🧭 The trek</strong> <span className="muted small">{scenario.location} is about {days} day{days === 1 ? "" : "s"} from Emberfall at this pace</span></div>
+            <div className="pace-picker small">
+              {(Object.keys(PACES) as Pace[]).map((p) => (
+                <button key={p} type="button" className={`pace ${pace === p ? "on" : ""}`} onClick={() => setPace(p)} title={PACES[p].blurb}><strong>{PACES[p].name}</strong><span>{PACES[p].blurb}</span></button>
+              ))}
+            </div>
+            {members.length > 0 && (
+              <p className={packed < need ? "warn-text small" : "small muted"}>
+                🍞 {packed} ration{packed === 1 ? "" : "s"} packed; resting each night needs about {need}. {packed < need ? "Buy rations in Town (½ gp each), or plan to forage — hungry heroes tire." : "Enough for the road."}
+              </p>
+            )}
+          </div>
+        );
+      })()}
+      {maps > 0 && !autonomous && route.length > 0 && <label className="check"><input type="checkbox" checked={useMap} onChange={(e) => setUseMap(e.target.checked)} /> 🗺 Use a Pathfinder's Map — safe roads: no ambushes or road events ({maps} left)</label>}
       <label className="check"><input type="checkbox" checked={autonomous} onChange={(e) => setAutonomous(e.target.checked)} /> Send an autonomous AI party (they play it out on their own; read the tale later)</label>
       {!autonomous && (
         <>

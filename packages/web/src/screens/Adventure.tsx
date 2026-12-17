@@ -3,7 +3,7 @@ import { Portrait } from "../components/art/Portrait";
 import { Dice } from "../components/DiceArena";
 import { SPECIES } from "@tavern/engine";
 const speciesId = (name: string) => Object.values(SPECIES).find((s) => s.name === name)?.id ?? "human";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { AdventureAction, AdventureView } from "@tavern/engine";
 import { CLASSES } from "@tavern/engine";
 import type { AppCtx } from "../App";
@@ -13,9 +13,18 @@ import { Log } from "../components/Log";
 import { Combat } from "./Combat";
 import { DmPanel, spawnAction } from "./DmPanel";
 import { Icon } from "../components/table/icons";
+import { HexMap } from "../components/art/HexMap";
+import { TrekDock } from "../components/TrekDock";
 
 export function Adventure({ ctx, id }: { ctx: AppCtx; id: string }) {
   const { view, setView, error } = useAdventure(id);
+  // follow the story: when new entries arrive outside a battle, bring the newest text into view
+  const storyLen = view && !view.encounter ? view.log.length : 0;
+  useEffect(() => {
+    if (!storyLen) return;
+    const el = document.querySelector(".stage-adventure");
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }, [storyLen]);
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState("");
   const [actorId, setActorId] = useState<string>("");
@@ -49,7 +58,8 @@ export function Adventure({ ctx, id }: { ctx: AppCtx; id: string }) {
   const back = () => { ctx.refreshCampaign(); ctx.refreshCharacters(); ctx.go({ name: "tavern" }); };
   const options = view.event ? view.event.options : view.node?.options ?? [];
   const optionKind = view.event ? "event" : "choose";
-  const sceneTitle = view.event ? view.event.title : view.node?.title;
+  const trek = view.trek;
+  const sceneTitle = view.event ? view.event.title : trek ? (trek.phase === "camp" ? `Night ${trek.day}` : `Day ${trek.day} on the road`) : view.node?.title;
 
   return (
     <div className={`adventure scene-table ${view.encounter ? "in-combat" : ""}`}>
@@ -57,7 +67,7 @@ export function Adventure({ ctx, id }: { ctx: AppCtx; id: string }) {
       <header className="scene-bar">
         <button className="icon-btn" onClick={back} aria-label="Back to the map" title="Back to the map"><Icon name="back" /></button>
         <div className="scene-bar-title">
-          <div className="drawer-kicker">{view.encounter ? "⚔ Battle" : view.event ? "On the road" : "Adventure"}{sceneTitle ? ` · ${sceneTitle}` : ""}</div>
+          <div className="drawer-kicker">{view.encounter ? "⚔ Battle" : view.event || trek ? "On the road" : "Adventure"}{sceneTitle ? ` · ${sceneTitle}` : ""}</div>
           <h1>{view.title}</h1>
         </div>
         <div className="scene-bar-tags">
@@ -110,7 +120,14 @@ export function Adventure({ ctx, id }: { ctx: AppCtx; id: string }) {
             <Combat view={view} me={me} act={act} mapClickOverride={isDm && spawning ? (p) => { act(spawnAction(spawning, p)); setSpawning(null); } : undefined} />
           ) : (
             <article className="story-page">
-              <Vignette text={view.event ? `road ${view.event.title} ${view.event.text.slice(0, 80)}` : `${view.scenarioId} ${view.title} ${view.node?.title ?? ""}`} seed={view.event?.id ?? view.node?.id ?? view.id} height={150} />
+              {trek ? (
+                <div className="trek-map">
+                  <HexMap pins={[]} onPick={() => undefined} discovered={ctx.campaign?.campaign.discovered ?? []} winter={ctx.campaign?.campaign.season === "winter"} zoom={0.5}
+                    route={{ path: trek.route, at: trek.at, destination: trek.destination }} />
+                </div>
+              ) : (
+                <Vignette text={view.event ? `road ${view.event.title} ${view.event.text.slice(0, 80)}` : `${view.scenarioId} ${view.title} ${view.node?.title ?? ""}`} seed={view.event?.id ?? view.node?.id ?? view.id} height={150} />
+              )}
               <Log entries={view.log} filter={(e) => e.kind !== "roll"} />
               {view.event && (
                 <div className="road-event">
@@ -133,6 +150,11 @@ export function Adventure({ ctx, id }: { ctx: AppCtx; id: string }) {
         </aside>
       </div>
 
+      {!view.encounter && !over && trek && !view.event && (
+        <section className="choice-dock trek-dock" aria-label="The road">
+          <TrekDock trek={trek} canAct={inParty && !busy} busy={busy} act={(a) => act(a)} />
+        </section>
+      )}
       {!view.encounter && !over && (view.event || view.node) && (
         <section className="choice-dock" aria-label="What will you do?">
           <div className="dock-head">
