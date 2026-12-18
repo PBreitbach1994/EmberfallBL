@@ -235,15 +235,16 @@ export function HexMap({ pins, selectedId, onPick, winter, children, discovered,
             const c = hexCenter(p.q, p.r);
             const s = p.scenario;
             const state = s.completed ? "done" : s.available ? "open" : "locked";
+            const contract = s.arc === "Contracts";
             return (
-              <g key={p.id} transform={`translate(${c.x} ${c.y})`} className={`mpin mpin-${state} ${selectedId === p.id ? "sel" : ""}`} onClick={() => clickPin(p)} role="button" tabIndex={0}
+              <g key={p.id} transform={`translate(${c.x} ${c.y})`} className={`mpin mpin-${state} ${contract ? "mpin-contract" : ""} ${selectedId === p.id ? "sel" : ""}`} onClick={() => clickPin(p)} role="button" tabIndex={0}
                 onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") onPick(p); }} aria-label={`${s.name}${s.completed ? " (completed)" : s.available ? "" : " (locked)"}`}>
                 <title>{`${s.name} — ${s.location}`}</title>
                 {state === "open" && <circle r={9} className="mpin-pulse" />}
                 <path d="M0 0 C-5 -5 -6.5 -8.5 -6.5 -11 A6.5 6.5 0 1 1 6.5 -11 C6.5 -8.5 5 -5 0 0Z" className="mpin-body" />
-                <text y={-8.6} className="mpin-glyph">{state === "done" ? "✓" : state === "locked" ? "🔒" : "!"}</text>
+                <text y={-8.6} className="mpin-glyph">{state === "done" ? "✓" : state === "locked" ? "🔒" : contract ? "$" : "!"}</text>
                 {p.parties > 0 && <g transform="translate(6 -15)" className="mpin-party"><circle r={3.8} /><text y={1.5}>{p.parties}</text></g>}
-                <text y={7.5} className="mpin-label">{s.name}</text>
+                {(!contract || selectedId === p.id) && <text y={7.5} className="mpin-label">{s.name}</text>}
               </g>
             );
           })}

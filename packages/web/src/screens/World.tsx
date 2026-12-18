@@ -7,6 +7,7 @@ import { Vignette } from "../components/art/Vignette";
 import { Drawer } from "../components/table/Drawer";
 import { Icon } from "../components/table/icons";
 import { CLASS_ICON, Pill } from "../components/ui";
+import { FACTIONS, standing, standingTier } from "@tavern/engine";
 import { DifficultyControl, JoinAdventure, StartAdventure } from "./Tavern";
 
 const live = (a: AdventureSummary) => a.status === "exploring" || a.status === "combat";
@@ -38,7 +39,7 @@ export function World({ ctx }: { ctx: AppCtx }) {
           <div className="hud-card">
             <div className="hud-title">{c.name}</div>
             <div className="hud-row">
-              <span title="Weeks since the company formed">Week {c.week}</span>
+              <span title="Days since the company formed">Day {c.day ?? (c.week - 1) * 7 + 1} · Week {c.week}</span>
               <span className={c.season === "winter" ? "cold" : "warm"}>{c.season === "winter" ? "❄ Winter" : "☀ Summer"}</span>
               <span title="How well Emberfall is doing">Prosperity {c.prosperity}</span>
               <span title="What the Marches think of you">Renown {c.reputation}</span>
@@ -76,14 +77,17 @@ export function World({ ctx }: { ctx: AppCtx }) {
       {listOpen && (
         <Drawer title="The Job Board" kicker="Nailed up at the Broken Lantern" onClose={() => setListOpen(false)}>
           <ul className="joblist">
-            {[...campaign.scenarios].sort((a, b) => Number(b.available && !b.completed) - Number(a.available && !a.completed) || a.recommendedLevel[0] - b.recommendedLevel[0]).map((s) => (
+            {[...campaign.scenarios].sort((a, b) => Number(a.arc === "Contracts") - Number(b.arc === "Contracts") || Number(b.available && !b.completed) - Number(a.available && !a.completed) || a.recommendedLevel[0] - b.recommendedLevel[0]).flatMap((s, i, all) => [
+              ...(s.arc === "Contracts" && all[i - 1]?.arc !== "Contracts" ? [<li key="ct-head" className="group">Contracts this week</li>] : []),
+              (
               <li key={s.id} className={`${s.available ? "" : "locked"} ${s.completed ? "done" : ""}`}>
                 <button onClick={() => { setSelected(s.id); setListOpen(false); }}>
                   <span className="job-name">{s.completed ? "✓ " : !s.available ? "🔒 " : ""}{s.name}</span>
                   <span className="small muted">{s.location} · level {s.recommendedLevel[0]}–{s.recommendedLevel[1]}</span>
                 </button>
               </li>
-            ))}
+              ),
+            ])}
             {!campaign.scenarios.length && <li className="muted">The board is empty. Strange, for a frontier town.</li>}
           </ul>
         </Drawer>
@@ -107,6 +111,16 @@ export function World({ ctx }: { ctx: AppCtx }) {
           </div>
           <blockquote className="hook">“{cleanHook(pick.scenario.hook)}”</blockquote>
           {pick.scenario.available ? <p>{pick.scenario.summary}</p> : <p className="muted">Rumours only. Finish earlier jobs to learn more.</p>}
+          {(() => {
+            const ct = (c.contracts ?? []).find((x) => `ct_${x.id}` === pick.id);
+            if (!ct) return null;
+            return (
+              <div className="inset small">
+                <strong>Contract</strong> for {FACTIONS[ct.faction].name} ({standingTier(standing(c, ct.faction))}) · posted by {ct.patron}<br />
+                Pays {ct.gold} gp · comes down after week {ct.expiresWeek}{ct.expiresWeek - c.week <= 1 ? " (soon!)" : ""} · success improves your standing with them.
+              </div>
+            );
+          })()}
           {active.filter((a) => a.scenarioId === pick.id).map((a) => (
             <div key={a.id} className="row spread inset">
               <span className="small">{a.party.map((p) => p.name).join(", ")} {a.party.length === 1 ? "is" : "are"} here now.</span>

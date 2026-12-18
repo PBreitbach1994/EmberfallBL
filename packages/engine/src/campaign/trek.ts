@@ -5,12 +5,13 @@
 import { Rng } from "../dice.js";
 import type { CharacterSheet } from "../types.js";
 import { MONSTERS } from "../data/monsters.js";
+import { goblinsFriendly, houndsScouts } from "./living.js";
 import { longRest } from "../rules/character.js";
 import {
   LANDMARKS, TERRAIN_INFO, TOWN_HEX, hexDistance, hexNeighbors, scenarioHex, worldTileAt, type Landmark, type Terrain,
 } from "./worldmap.js";
 import { aliveSheets, applyEffects, beginEncounter, logEntry, resolveCheck, type AdventureContext, type AdventureState } from "./adventure.js";
-import type { EncounterDef } from "./types.js";
+import type { CampaignState, EncounterDef } from "./types.js";
 
 export type Pace = "careful" | "normal" | "fast";
 export type Weather = "clear" | "overcast" | "rain" | "storm" | "heat" | "fog" | "snow" | "blizzard";
@@ -33,6 +34,8 @@ export interface TrekState {
   trail: { day: number; at: number; weather: Weather }[];
   /** the scenario's opening scene has been shown after arriving */
   announced?: boolean;
+  /** days for the journey home once the job is done */
+  returnDays?: number;
 }
 
 export const PACES: Record<Pace, { name: string; budget: number; encounter: number; spot: number; blurb: string }> = {
@@ -141,7 +144,7 @@ export function startTrek(adv: AdventureState, ctx: AdventureContext, opts: { sa
   const rng = new Rng(adv.rngState);
   const weather = rollWeather(rng, ctx.campaign.season);
   adv.rngState = rng.state;
-  const trek: TrekState = { route, at: 0, day: 1, pace: opts.pace ?? "normal", weather, phase: "travel", found: [], safe: opts.safe, trail: [{ day: 1, at: 0, weather }] };
+  const trek: TrekState = { route, at: 0, day: 1, pace: opts.pace ?? "normal", weather, phase: "travel", found: [], safe: opts.safe, trail: [{ day: 1, at: 0, weather }], returnDays: estimateDays(route) };
   adv.trek = trek;
   const days = estimateDays(route);
   adv.log.push(logEntry("system", `🧭 The trek to ${ctx.scenario.location}`));
@@ -192,7 +195,7 @@ export function travelDay(adv: AdventureState, ctx: AdventureContext, pace?: Pac
     if (c > budget && trek.at > start) break;    // always move at least one hex a day
     budget -= c;
     trek.at++;
-    const spot = trek.weather === "fog" ? Math.min(1, p.spot) : p.spot;
+    const spot = (trek.weather === "fog" ? Math.min(1, p.spot) : p.spot) + (houndsScouts(ctx.campaign) && trek.pace === "careful" ? 1 : 0);
     for (const l of LANDMARKS) {
       if (trek.found.includes(l.id)) continue;
       const d = hexDistance(l, trek.route[trek.at]);
@@ -284,8 +287,8 @@ const PEAK_MAP = [
   "####..%..#####",
   "#....::.....##",
   "#..%....%....#",
-  "#....##......#",
-  "#.:..##..%...#",
+  "#.##.........#",
+  "#.##....%.:..#",
   "#..........:.#",
   "##...%.......#",
   "##############",
@@ -297,10 +300,24 @@ const LURK: [number, number][] = [[2, 1], [11, 1], [1, 7], [12, 7], [6, 1], [12,
 /** 2024 "Low difficulty" XP budget per hero: a road skirmish, not a boss fight. */
 const LOW_XP = [0, 50, 100, 150, 250, 500, 600, 750, 1000, 1300, 1600];
 
+/** Open squares to place n creatures on, round the edges of a map and away from its centre (where the party stands). */
+export function spawnSpots(map: string[], n: number): [number, number][] {
+  const h = map.length, w = map[0].length;
+  const cx = (w - 1) / 2, cy = (h - 1) / 2;
+  const open: { p: [number, number]; d: number }[] = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (map[y][x] === "." || map[y][x] === ":") open.push({ p: [x, y], d: Math.hypot((x - cx) / w, (y - cy) / h) });
+  // prefer the authored lurking spots when they're open, then the furthest open squares
+  const pref = LURK.filter(([x, y]) => map[y]?.[x] === "." || map[y]?.[x] === ":");
+  const rest = open.sort((a, b) => b.d - a.d).map((o) => o.p).filter((p) => !pref.some((q) => q[0] === p[0] && q[1] === p[1]));
+  const all = [...pref, ...rest];
+  return Array.from({ length: n }, (_, i) => all[i % all.length]);
+}
+
 function ambush(id: string, name: string, map: string[], monsterIds: string[], surprise?: "party" | "enemy"): EncounterDef {
+  const spots = spawnSpots(map, monsterIds.length);
   return {
     id, name, map, objective: "Survive the ambush.", surprise,
-    monsters: monsterIds.map((monsterId, i) => ({ monsterId, at: LURK[i % LURK.length] })),
+    monsters: monsterIds.map((monsterId, i) => ({ monsterId, at: spots[i] })),
     partyStart: [[6, 4], [7, 4], [6, 5], [7, 5], [5, 4], [8, 4]],
     onVictory: { text: "The last of them falls or flees. You catch your breath, bind your wounds and take to the road again." },
     onDefeat: { text: "Beaten and bloodied, the party is driven back the way it came, all the way to Emberfall." },
@@ -329,24 +346,26 @@ const THEMES: Record<string, { name: string; map: string[]; pool: string[] }> = 
 };
 
 /** Build a road ambush that fits the party: an XP budget from their levels, spent on the terrain's creatures. */
-function ambushFor(t: Terrain, region: string, ctx: AdventureContext, rng: Rng, careful: boolean, party: CharacterSheet[]): EncounterDef {
-  const surprise = careful ? undefined : rng.next() < 0.35 ? "party" as const : undefined;
-  const winter = ctx.campaign.season === "winter";
+/** Which creatures haunt a stretch of the Marches. */
+export function themesFor(t: Terrain, region: string, c: CampaignState): string[] {
   const themes: string[] = [];
   if (t === "forest") themes.push("wolves", "spiders");
   if (t === "hills" || t === "plains" || t === "farmland") themes.push("bandits");
-  if (t === "hills" || t === "mountains") themes.push("goblins");
+  if ((t === "hills" || t === "mountains") && !goblinsFriendly(c)) themes.push("goblins");
   if (t === "marsh") themes.push("dead");
   if (region === "The Keep Marches" || region === "The Barrow Hills") themes.push("shades");
-  if (t === "mountains" && winter) themes.push("frost");
+  if (t === "mountains" && c.season === "winter") themes.push("frost");
   if (!themes.length) themes.push("bandits");
-  const id = rng.pick(themes);
-  const th = THEMES[id];
-  const heroes = party.length ? party : [{ level: 1 } as CharacterSheet];
-  let budget = heroes.reduce((s, h) => s + (LOW_XP[Math.min(LOW_XP.length - 1, h.level)] ?? 50), 0);
+  return themes;
+}
+
+/** Spend an XP budget (2024 Low difficulty per hero × budgetMul) on a theme's creatures. */
+export function buildSkirmish(themeId: string, levels: number[], rng: Rng, budgetMul = 1, maxCount?: number): { name: string; map: string[]; monsters: string[] } {
+  const th = THEMES[themeId] ?? THEMES.bandits;
+  let budget = (levels.length ? levels : [1]).reduce((s, l) => s + (LOW_XP[Math.min(LOW_XP.length - 1, Math.max(1, l))] ?? 50), 0) * budgetMul;
   const xpOf = (m: string) => MONSTERS[m]?.xp ?? 50;
   const picks: string[] = [];
-  const cap = heroes.length + 2;
+  const cap = maxCount ?? Math.max(1, levels.length) + 2;
   while (picks.length < cap) {
     const affordable = th.pool.filter((m) => MONSTERS[m] && xpOf(m) <= budget);
     if (!affordable.length) break;
@@ -356,7 +375,17 @@ function ambushFor(t: Terrain, region: string, ctx: AdventureContext, rng: Rng, 
     budget -= xpOf(m);
   }
   if (!picks.length) picks.push(th.pool[0]);
-  return ambush(id, th.name, th.map, picks, surprise);
+  return { name: th.name, map: th.map, monsters: picks };
+}
+
+export const LURK_SPOTS = LURK;
+export { AMBUSH_TEXT };
+
+function ambushFor(t: Terrain, region: string, ctx: AdventureContext, rng: Rng, careful: boolean, party: CharacterSheet[]): EncounterDef {
+  const surprise = careful ? undefined : rng.next() < 0.35 ? "party" as const : undefined;
+  const id = rng.pick(themesFor(t, region, ctx.campaign));
+  const sk = buildSkirmish(id, party.map((p) => p.level), rng);
+  return ambush(id, sk.name, sk.map, sk.monsters, surprise);
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -359,3 +359,32 @@ button.big { font-size: 1.05rem; padding: 0.6em 1.3em; }
   .travel-btn { flex: 1 1 100%; }
   .trek-map { height: 34vh; }
 }
+
+/* ---------------------------------------------------------------- living world */
+.threats, .factions, .rumours { list-style: none; padding: 0; display: grid; gap: 0.7em; }
+.threats li { display: flex; gap: 0.8em; align-items: center; }
+.threats li.resolved { opacity: 0.6; }
+.clock path { fill: rgba(255, 250, 235, 0.6); stroke: #6a4a28; stroke-width: 1; }
+.clock path.filled { fill: #8a2a12; }
+.clock.resolved path.filled { fill: #6a7a4a; }
+.warn-ink { color: #8a2a12; font-weight: 600; }
+.rumours li { font-style: italic; }
+.factions li { padding: 0.5em 0.7em; border: 1px solid rgba(106, 74, 40, 0.4); border-radius: 8px; background: rgba(255, 250, 235, 0.35); break-inside: avoid; }
+.tier { font-family: var(--display); font-size: 0.85rem; }
+.tier-3, .tier-2 { color: #2f6a24; } .tier-1 { color: #4a6a24; } .tier--1 { color: #8a5a10; } .tier--2, .tier--3 { color: #8a1a0a; }
+.standing-bar { display: flex; gap: 3px; margin: 0.35em 0; }
+.standing-bar .pip { flex: 1; height: 7px; border-radius: 3px; background: rgba(106, 74, 40, 0.2); }
+.standing-bar .pip.mid { background: rgba(106, 74, 40, 0.45); }
+.standing-bar .pip.on-good { background: #4f8a3a; }
+.standing-bar .pip.on-bad { background: #a8321e; }
+.perk { color: #2b1a0e; margin-top: 0.2em; }
+.person { padding: 0.5em 0; border-bottom: 1px solid rgba(106, 74, 40, 0.3); break-inside: avoid; }
+.person ul { margin: 0.2em 0 0; padding-left: 1.1em; }
+.disp { font-family: var(--display); font-size: 0.82rem; }
+.disp.good { color: #2f6a24; } .disp.bad { color: #8a1a0a; }
+.gossip { margin-top: 0.6em; }
+.gossip li { font-style: italic; font-size: 0.92rem; }
+.mpin-contract .mpin-body { fill: #3f8a6a; }
+.joblist .group { font-family: var(--display); font-size: 0.75rem; letter-spacing: 0.1em; text-transform: uppercase; color: #8a3a12; margin: 0.6em 0 0.2em; list-style: none; }
+.book-page.one-col { columns: 1; }
+.factions { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }

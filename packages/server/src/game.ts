@@ -14,7 +14,7 @@ import { addMember, currentCampaignId, newJoinCode } from "./campaigns.js";
 import { Rewards } from "./rewards.js";
 import { ContentService } from "./content.js";
 import { setLoreProvider } from "./dm.js";
-import { DEFAULT_DICE, EMBER_RULES, makeCamp, partyRations, routeToScenario, startTrek, travelDay, trekView } from "@tavern/engine";
+import { ensureCalendar, refreshContracts, registerContracts, rollRumours, DEFAULT_DICE, EMBER_RULES, makeCamp, partyRations, routeToScenario, startTrek, travelDay, trekView } from "@tavern/engine";
 
 /** id of the original single campaign (kept so existing saves carry on) */
 export const LEGACY_CAMPAIGN_ID = "emberfall";
@@ -79,6 +79,9 @@ export class Game {
       settings: { difficulty: "normal", hardcore: false, flanking: false, aiDm: true, aiCompanionBanter: true, autoReactions: true, maxPartySize: 6, allowAutonomousParties: true },
       ownerUserId: owner?.id, members: [], joinCode: newJoinCode(), ai: {},
     };
+    c.day = 1;
+    refreshContracts(c, rng);
+    c.rumours = rollRumours(c, rng);
     if (owner) addMember(c, owner.id, "owner");
     this.store.saveCampaign(c);
     return c;
@@ -89,6 +92,11 @@ export class Game {
     for (const c of this.store.campaigns.values()) {
       for (const b of Object.values(BUILDINGS)) if (c.buildings[b.id] === undefined) c.buildings[b.id] = b.startingLevel;
       c.settings.difficulty ??= "normal";
+      // the living world: a calendar day, and this week's tavern talk
+      ensureCalendar(c);
+      registerContracts(c);
+      if (!c.contracts) refreshContracts(c, new Rng(c.week * 104729 + c.createdAt));
+      if (!c.rumours) c.rumours = rollRumours(c, new Rng(c.week * 7919 + c.createdAt));
       c.joinCode ??= newJoinCode();
       this.store.saveCampaign(c);
     }

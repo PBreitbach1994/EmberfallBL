@@ -2,6 +2,7 @@
 // personal quests and town buildings. The AI DM narrates and improvises *within* these graphs;
 // it may never invent rewards, encounters or exits that aren't declared here.
 import type { Ability, ClassId, DamageType, Skill } from "../types.js";
+import type { Contract } from "./contracts.js";
 
 export type Effect =
   | { kind: "gold"; amount: number }
@@ -19,7 +20,11 @@ export type Effect =
   | { kind: "unlockScenario"; scenarioId: string }
   | { kind: "questCounter"; counter: string; amount: number }   // advances personal quests
   | { kind: "reputation"; amount: number }
-  | { kind: "unlockClass"; classId: ClassId };
+  | { kind: "unlockClass"; classId: ClassId }
+  // the living world (Phase 3)
+  | { kind: "standing"; faction: "watch" | "temple" | "guild" | "goblins" | "hounds" | "river"; amount: number }
+  | { kind: "remember"; npc: string; text: string; disposition?: number }
+  | { kind: "clock"; clock: "fog" | "goblins" | "winter" | "flood"; amount: number };
 
 export interface Outcome {
   text: string;
@@ -80,6 +85,8 @@ export interface EncounterDef {
   onDefeat?: Outcome;
   /** scale extra monsters per party member beyond 4 / remove below 3 */
   scaling?: { perExtraHero?: string; perMissingHero?: string };
+  /** extra power factor for generated encounters (authored ones use the calibration table) */
+  power?: number;
   loot?: Effect[];
 }
 
@@ -153,6 +160,19 @@ export interface BuildingDef {
 export interface CampaignState {
   /** landmarks the company has found on its treks (ids from LANDMARKS) */
   discovered?: string[];
+  /** the living world: absolute day (weeks follow from it) */
+  day?: number;
+  /** faction standing, -3 (hated) .. +3 (allied) */
+  factions?: Partial<Record<"watch" | "temple" | "guild" | "goblins" | "hounds" | "river", number>>;
+  /** NPCs the company has met, keyed by lower-case name */
+  npcs?: Record<string, { name: string; disposition: number; memories: { week: number; text: string }[]; faction?: "watch" | "temple" | "guild" | "goblins" | "hounds" | "river"; lastSeenWeek?: number }>;
+  /** threat clocks */
+  clocks?: Partial<Record<"fog" | "goblins" | "winter" | "flood", { progress: number; started?: number; resolved?: boolean }>>;
+  /** this week's tavern talk */
+  rumours?: { week: number; text: string; source: string }[];
+  /** faction contracts on the board, and finished/expired ones (kept so old adventures still load) */
+  contracts?: Contract[];
+  pastContracts?: Contract[];
   id: string;
   name: string;
   createdAt: number;

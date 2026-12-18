@@ -2,7 +2,7 @@ import { TavernScene, CampaignMapArt, BuildingArt } from "../components/art/Tave
 import { Portrait } from "../components/art/Portrait";
 import { useMemo, useState } from "react";
 import type { AdventureSummary, AdventureView, CharacterSheet, NewAdventureRequest, ScenarioSummary } from "@tavern/engine";
-import { PACES, estimateDays, partyRations, routeToScenario, type Pace } from "@tavern/engine";
+import { templeDiscount, PACES, estimateDays, partyRations, routeToScenario, type Pace } from "@tavern/engine";
 import { CLASSES, itemName, RAISE_DEAD_DAYS, daysDead, phoenixAllowed, raiseDeadCost, resurrectionCost } from "@tavern/engine";
 import type { AppCtx } from "../App";
 import { api, attempt, toast } from "../api";
@@ -402,8 +402,8 @@ export function TownPanel({ ctx }: { ctx: AppCtx }) {
                       </span>
                       {!hard && (
                         <span className="row">
-                          <button disabled={!canRaise} title={canRaise ? "" : "Needs temple level 2 and a body less than 14 days dead"} onClick={() => post("/town/raise", { characterId: d.id, rite: "raise" })}>Raise Dead · {raiseDeadCost(d)} gp</button>
-                          {canRes && <button onClick={() => post("/town/raise", { characterId: d.id, rite: "resurrect" })}>Resurrection · {resurrectionCost(d)} gp</button>}
+                          <button disabled={!canRaise} title={canRaise ? "" : "Needs temple level 2 and a body less than 14 days dead"} onClick={() => post("/town/raise", { characterId: d.id, rite: "raise" })}>Raise Dead · {Math.round(raiseDeadCost(d) * templeDiscount(c))} gp</button>
+                          {canRes && <button onClick={() => post("/town/raise", { characterId: d.id, rite: "resurrect" })}>Resurrection · {Math.round(resurrectionCost(d) * templeDiscount(c))} gp</button>}
                           {d.ownerId === ctx.user.id && feather.ok && <button className="primary" onClick={() => ctx.go({ name: "shop" })} title="Use a Phoenix Feather from the Curio Shop">🪶 Phoenix Feather</button>}
                         </span>
                       )}

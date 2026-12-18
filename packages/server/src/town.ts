@@ -5,7 +5,7 @@ import {
   type CampaignView, type CharacterSheet, type ClassId, type CreateCharacterRequest, type ShopItem, type LevelUpRequest,
 } from "@tavern/engine";
 import { BUILDINGS, PERSONAL_QUESTS, SCENARIOS, WORLD } from "@tavern/engine/content";
-import { scenarioAvailable, EMBER_RULES, hireCost, applyPrepare, copyScroll, ensureSpellbook, planPrepare, scrollId, scrollSpells, type PrepareRequest, MAX_REGULARS, XP_THRESHOLDS, BACKGROUNDS, SPECIES, RAISE_DEAD_DAYS, daysDead, graveMarks, raiseDeadCost, resurrectionCost, reviveSheet } from "@tavern/engine";
+import { marketPriceFactor, templeDiscount, scenarioAvailable, EMBER_RULES, hireCost, applyPrepare, copyScroll, ensureSpellbook, planPrepare, scrollId, scrollSpells, type PrepareRequest, MAX_REGULARS, XP_THRESHOLDS, BACKGROUNDS, SPECIES, RAISE_DEAD_DAYS, daysDead, graveMarks, raiseDeadCost, resurrectionCost, reviveSheet } from "@tavern/engine";
 import { HttpError, type Game } from "./game.js";
 import { aiAvailable } from "./dm.js";
 import { canManage, publicCampaign, roleIn } from "./campaigns.js";
@@ -38,8 +38,9 @@ export class Town {
   shop(): ShopItem[] {
     const sv = new Set(this.services());
     const items: ShopItem[] = [];
+    const priceFactor = marketPriceFactor(this.campaign);   // the merchants' opinion of you
     const add = (itemId: string, kind: string, description: string, requires?: string) =>
-      items.push({ itemId, name: itemName(itemId), price: itemCost(itemId), kind, description, requires });
+      items.push({ itemId, name: itemName(itemId), price: Math.round(itemCost(itemId) * priceFactor * 100) / 100, kind, description, requires });
     for (const id of ["torch", "rope", "rations", "arrows", "bolts", "healersKit", "potionHealing", "thievesTools", "holySymbol", "arcaneFocus", "spellbook"])
       add(id, "gear", GEAR[id].description);
     if (sv.has("shop:weapons1")) for (const w of Object.values(WEAPONS)) add(w.id, "weapon", `${w.category} ${w.kind}, ${w.damage} ${w.damageType}${w.properties.length ? `, ${w.properties.join(", ")}` : ""}; mastery: ${w.mastery}`);
@@ -163,7 +164,7 @@ export class Town {
     if (resurrect && !this.services().includes("service:resurrection")) throw bad("Only a level 3 temple can perform Resurrection.");
     if (!resurrect && !this.services().includes("service:raiseDead")) throw bad("The temple must be upgraded to perform Raise Dead.");
     if (!resurrect && daysDead(s) > RAISE_DEAD_DAYS) throw bad(`${s.name} has been dead more than ${RAISE_DEAD_DAYS} days — only Resurrection (temple level 3) can bring them back now.`);
-    const cost = resurrect ? resurrectionCost(s) : raiseDeadCost(s);
+    const cost = Math.round((resurrect ? resurrectionCost(s) : raiseDeadCost(s)) * templeDiscount(this.campaign));
     // payment: the character's own gold, then the player's other living heroes
     const payers = [s, ...[...this.store.characters.values()].filter((x) => x.ownerId === user.id && x.id !== s.id && !x.dead)];
     const total = payers.reduce((n, p) => n + p.gold, 0);

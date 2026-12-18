@@ -11,7 +11,8 @@ import {
   type AdventureContext, type AdventureState, type CharacterSheet, type Skill, type Ability, type LogEntry, type SceneNode,
 } from "@tavern/engine";
 import { WORLD, DM_STYLE_GUIDE } from "@tavern/engine/content";
-import type { CampaignState } from "@tavern/engine";
+import type { CampaignState, FactionId } from "@tavern/engine";
+import { FACTIONS, clockView, npcKey, remember, shiftStanding, standing, standingTier } from "@tavern/engine";
 import { aiMode, costUsd, ownKey, recordUsage, type AiMode } from "./campaigns.js";
 
 const MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
@@ -61,6 +62,7 @@ HOW THIS GAME WORKS
 - When a player's action clearly matches an option (including hidden ones), call choose_option. The engine resolves the check and moves the story. Don't call it for options marked unavailable.
 - When a player tries something reasonable that no option covers, you may call ability_check (DC 5-20 per 2024 guidance: 10 easy, 15 medium, 20 hard) and narrate the result, or just narrate if no roll is warranted. Small improvised rewards for clever play go through grant_reward (the engine caps them). Narrative hazards (falling, a trap, a bar fight) go through narrative_damage.
 - Improvisation must not contradict authored facts, reveal DM notes the players haven't earned, or move the party to a different scene. Only choose_option changes scenes.
+- The world is alive. WORLD STATE lists faction standing, threats that grow while their villains go unchecked, and what NPCs remember of the company. Let it colour your NPCs: a friendly faction's people are warmer, an NPC who was wronged remembers it. When the players do something an NPC would remember, call remember; when the players do something a faction would hear of and care about, call shift_standing (sparingly).
 - Address the players directly ("you"), keep narration to 1-3 short paragraphs, and end with a prompt that invites action. NPC dialogue goes in quotes with the speaker named. Don't list the options back to the players; the interface shows them.
 - AI companions are party members controlled by the AI. When it fits, give a companion a brief in-character line or reaction in their own voice.
 - Players may try anything. Keep consequences fair and the game moving. If an action is impossible, say so in the fiction and suggest what might work.
@@ -100,12 +102,36 @@ Improvisation caps: max gold ${node.improv?.maxGold ?? 0}, allowed items ${(node
 Campaign flags: ${[...ctx.campaign.flags, ...adv.scenarioFlags].join(", ") || "none"}
 World notes from the campaign owner (true in this campaign; use them when relevant):
 ${loreProvider(ctx.campaign) || "- none"}
+${worldState(ctx.campaign, (node.npcs ?? []).map((n) => n.name))}
 
 PARTY
 ${party}
 
 RECENT LOG
 ${recent}`;
+}
+
+/** The living world, as the DM should know it: date, factions, threats, and who remembers the company. */
+export function worldState(c: CampaignState, present: string[]): string {
+  const facs = (Object.keys(FACTIONS) as FactionId[]).map((f) => `- ${FACTIONS[f].name} (${FACTIONS[f].leader}): ${standingTier(standing(c, f))} (${standing(c, f)})`).join("\n");
+  const threats = clockView(c).map((k) => `- ${k.name} ${k.progress}/${k.max}${k.resolved ? " (resolved)" : ""} — ${k.villain}`).join("\n");
+  const known = Object.values(c.npcs ?? {});
+  const here = new Set(present.map(npcKey));
+  const mem = (n: (typeof known)[number]) => `- ${n.name} (disposition ${n.disposition >= 0 ? "+" : ""}${n.disposition}): ${n.memories.slice(-3).map((m) => `wk${m.week}: ${m.text}`).join(" | ") || "has met the company"}`;
+  const presentMem = known.filter((n) => here.has(npcKey(n.name))).map(mem).join("\n");
+  const others = known.filter((n) => !here.has(npcKey(n.name)) && n.memories.length).sort((a, b) => Math.abs(b.disposition) - Math.abs(a.disposition)).slice(0, 6).map(mem).join("\n");
+  const chron = c.chronicle.slice(-5).map((e) => `- week ${e.week}: ${e.text}`).join("\n");
+  return `WORLD STATE (day ${c.day ?? "?"}, week ${c.week}, ${c.season})
+Factions (standing -3 hated .. +3 allied):
+${facs}
+Threats:
+${threats || "- none yet"}
+What people present remember of the company:
+${presentMem || "- nothing yet"}
+Others who remember the company:
+${others || "- nobody notable"}
+Recent chronicle:
+${chron || "- nothing yet"}`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -158,6 +184,34 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
     },
   },
   {
+    name: "remember",
+    description: "Record something an NPC will remember about the company (it persists across adventures and you'll see it in WORLD STATE). Use for meaningful moments: a promise, an insult, a kindness, a betrayal. At most two per player action.",
+    input_schema: {
+      type: "object",
+      properties: {
+        npc_name: { type: "string", description: "The NPC's name as written in the scene, or a named NPC from WORLD STATE." },
+        memory: { type: "string", description: "One short sentence from the NPC's point of view, in past tense." },
+        disposition_change: { type: "integer", minimum: -1, maximum: 1, description: "How this changes how they feel about the company." },
+      },
+      required: ["npc_name", "memory", "disposition_change"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "shift_standing",
+    description: "Change a faction's standing with the company by one step because of something the players just did that the faction would hear about. Use sparingly: at most once per player action and twice per faction per adventure. Authored outcomes already handle the big story beats.",
+    input_schema: {
+      type: "object",
+      properties: {
+        faction: { type: "string", enum: Object.keys(FACTIONS) },
+        amount: { type: "integer", enum: [-1, 1] },
+        reason: { type: "string" },
+      },
+      required: ["faction", "amount", "reason"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "narrative_damage",
     description: "Apply minor damage from a narrative hazard (a fall, a trap, a brawl). Cannot kill; leaves a character at 1 HP at worst.",
     input_schema: {
@@ -176,7 +230,9 @@ const TOOLS: Anthropic.Beta.BetaTool[] = [
 
 type ToolInput = Record<string, unknown>;
 
-export function runTool(adv: AdventureState, ctx: AdventureContext, name: string, input: ToolInput, state: { optionChosen: boolean }): { text: string; isError?: boolean } {
+export interface ToolState { optionChosen: boolean; memories?: number; shifted?: boolean }
+
+export function runTool(adv: AdventureState, ctx: AdventureContext, name: string, input: ToolInput, state: ToolState): { text: string; isError?: boolean } {
   const str = (k: string) => (typeof input[k] === "string" ? (input[k] as string) : undefined);
   const charOk = (id?: string) => !!id && adv.party.some((p) => p.characterId === id);
   switch (name) {
@@ -215,6 +271,35 @@ export function runTool(adv: AdventureState, ctx: AdventureContext, name: string
       if (itemId && !GEAR[itemId]) return { text: `Unknown item '${itemId}'.`, isError: true };
       const got = improvisedReward(adv, ctx, { gold, itemId, actorId: charOk(who) ? who : undefined });
       return { text: `Granted: ${got}` };
+    }
+    case "remember": {
+      const who = str("npc_name")?.trim();
+      const text = str("memory")?.trim();
+      if (!who || !text) return { text: "Give an npc_name and a memory.", isError: true };
+      if ((state.memories ?? 0) >= 2) return { text: "Two memories have already been recorded for this action.", isError: true };
+      const node = currentNode(adv, ctx);
+      const known = (node.npcs ?? []).some((n) => npcKey(n.name) === npcKey(who)) || !!ctx.campaign.npcs?.[npcKey(who)];
+      if (!known) return { text: `${who} isn't an NPC in this scene or the company's history. Only record memories for named NPCs.`, isError: true };
+      const d = typeof input.disposition_change === "number" ? Math.max(-1, Math.min(1, Math.round(input.disposition_change))) : 0;
+      const n = remember(ctx.campaign, (node.npcs ?? []).find((x) => npcKey(x.name) === npcKey(who))?.name ?? who, text, d);
+      state.memories = (state.memories ?? 0) + 1;
+      adv.log.push(logEntry("system", `🧠 ${n.name} will remember this.`));
+      return { text: `${n.name} will remember that (disposition now ${n.disposition}).` };
+    }
+    case "shift_standing": {
+      const f = str("faction") as FactionId | undefined;
+      const amount = input.amount === 1 ? 1 : input.amount === -1 ? -1 : 0;
+      if (!f || !FACTIONS[f] || !amount) return { text: "Give a faction and amount of 1 or -1.", isError: true };
+      if (state.shifted) return { text: "Standing has already shifted for this action.", isError: true };
+      // per-adventure counter, kept beside the narration cache (scenario flags would leak into campaign flags)
+      const tag = `_dmshift_${f}`;
+      const used = Number(adv.narration[tag] ?? 0);
+      if (used >= 2) return { text: `${FACTIONS[f].name} has already shifted twice this adventure.`, isError: true };
+      const r = shiftStanding(ctx.campaign, f, amount);
+      adv.narration[tag] = String(used + 1);
+      state.shifted = true;
+      if (r.after !== r.before) adv.log.push(logEntry("system", `${amount > 0 ? "▲" : "▼"} ${FACTIONS[f].name}: ${standingTier(r.before)} → ${standingTier(r.after)}`));
+      return { text: `${FACTIONS[f].name}: ${standingTier(r.before)} → ${standingTier(r.after)}.` };
     }
     case "narrative_damage": {
       const who = str("character_id");
@@ -270,7 +355,7 @@ export async function handlePlayerAction(adv: AdventureState, ctx: AdventureCont
     role: "user",
     content: `${sceneContext(adv, ctx)}\n\nPLAYER ACTION — ${actor.name} (id ${actor.id}) says/does:\n"""${text.slice(0, 1500)}"""\n\nAdjudicate this as the DM. Use tools for any mechanical effect, then narrate the result. If it's just roleplay or dialogue, respond in character as the relevant NPC(s) with no tools.`,
   }];
-  const state = { optionChosen: false };
+  const state: ToolState = { optionChosen: false };
   for (let i = 0; i < 5; i++) {
     const msg = await callClaude(ctx.campaign, { messages, tools: TOOLS, effort: "medium", maxTokens: 3000 });
     if (msg.stop_reason === "refusal") return "The DM pauses, then gently steers the story elsewhere. (That request was declined; try a different approach.)";

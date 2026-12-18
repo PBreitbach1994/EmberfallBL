@@ -4,6 +4,7 @@ import type { ClassId } from "../../types.js";
 import type { Scenario } from "../types.js";
 import { ARC2_SCENARIOS } from "./arc2.js";
 import { SIDE_JOBS } from "./sidejobs.js";
+import { ARC3_SCENARIOS } from "./arc3.js";
 
 const ARC = "The Hollow Crown";
 
@@ -749,4 +750,4 @@ export const hollowKing: Scenario = {
   },
 };
 
-export const SCENARIOS: Record<string, Scenario> = { cellar, warren, chapel, hollowKing, ...ARC2_SCENARIOS, ...SIDE_JOBS };
+export const SCENARIOS: Record<string, Scenario> = { cellar, warren, chapel, hollowKing, ...ARC2_SCENARIOS, ...SIDE_JOBS, ...ARC3_SCENARIOS };

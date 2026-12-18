@@ -15,6 +15,8 @@ import { BALANCE } from "./content/balance.js";
 import type { CampaignState, Difficulty, Effect, EncounterDef, EventCard, Outcome, Scenario, SceneCheck, SceneNode, SceneOption } from "./types.js";
 import { SKILL_ABILITY } from "../data/origins.js";
 import type { TrekState } from "./trek.js";
+import { retireContract } from "./contracts.js";
+import { FACTIONS, advanceClock, advanceDays, meet, remember, scenarioConsequences, shiftStanding, standingTier } from "./living.js";
 
 export interface PartyMember {
   characterId: string;
@@ -130,6 +132,7 @@ export function enterNode(adv: AdventureState, ctx: AdventureContext, nodeId: st
   const first = !adv.visited.includes(nodeId);
   if (first) adv.visited.push(nodeId);
   adv.log.push(logEntry("system", `◆ ${node.title}`, undefined, { nodeId }));
+  for (const n of node.npcs ?? []) meet(ctx.campaign, n.name);
   if (first && node.onEnter) applyEffects(adv, ctx, node.onEnter, undefined);
   if (node.encounter && first) beginEncounter(adv, ctx, node.encounter);
   if (node.end) finish(adv, ctx, node.end);
@@ -204,6 +207,22 @@ export function applyEffects(adv: AdventureState, ctx: AdventureContext, effects
   const targetsFor = (who: "all" | "chooser" | "random") => who === "all" ? sheets : who === "random" ? [rng.pick(sheets)] : chooser ? [chooser] : [];
   for (const e of effects) {
     switch (e.kind) {
+      case "standing": {
+        const r = shiftStanding(ctx.campaign, e.faction, e.amount);
+        if (r.after !== r.before) adv.log.push(logEntry("system", `${e.amount > 0 ? "▲" : "▼"} ${FACTIONS[e.faction].name}: ${standingTier(r.before)} → ${standingTier(r.after)}`));
+        break;
+      }
+      case "remember": {
+        remember(ctx.campaign, e.npc, e.text, e.disposition ?? 0);
+        adv.log.push(logEntry("system", `🧠 ${e.npc} will remember this.`));
+        break;
+      }
+      case "clock": {
+        const notes: string[] = [];
+        advanceClock(ctx.campaign, e.clock, e.amount, notes);
+        for (const n of notes) adv.log.push(logEntry("system", n));
+        break;
+      }
       case "gold": {
         if (!sheets.length) break;
         if (e.amount >= 0) {
@@ -349,6 +368,7 @@ export function beginEncounter(adv: AdventureState, ctx: AdventureContext, def: 
     }
   }
   const scale = encounterScaling(ctx, members.map((p) => ctx.characters.get(p.characterId)!), currentNodeIdFor(ctx, def));
+  if (def.power && def.power !== 1) applyPower(scale, def.power);   // generated fights carry their own tuning
   const extraFoes = scale.extra;
   if (extraFoes > 0) {
     // reinforcements: copies of the most numerous rank-and-file enemy (never the boss)
@@ -530,9 +550,16 @@ export function finish(adv: AdventureState, ctx: AdventureContext, end: "success
   }
   // promote scenario flags to campaign flags (only those prefixed with "c:" or all on success)
   for (const f of adv.scenarioFlags) if ((end === "success" || f.startsWith("c:")) && !c.flags.includes(f)) c.flags.push(f);
-  c.week += 1;
-  if (c.week % 10 === 0) c.season = c.season === "summer" ? "winter" : "summer";
+  // who remembers what you did
+  for (const n of scenarioConsequences(c, s.id, end, adv.scenarioFlags)) adv.log.push(logEntry("system", n));
+  if (s.id.startsWith("ct_")) retireContract(c, s.id);
   c.chronicle.push({ week: c.week, text: `${sheets.map((x) => x.name).join(", ") || "A lost party"} ${end === "success" ? "completed" : end === "retreat" ? "retreated from" : "failed"} "${s.name}".` });
+  // time passes: the days on the road there, the job itself, and the journey home
+  const out = adv.trek ? adv.trek.day : 0;
+  const home = adv.trek ? (adv.trek.returnDays ?? out) : 0;
+  if (home) adv.log.push(logEntry("system", `The journey home takes ${home} day${home === 1 ? "" : "s"}.`));
+  const notes = advanceDays(c, Math.max(1, out + 1 + home), adv.rngState);
+  for (const n of notes) { adv.log.push(logEntry("system", n)); c.chronicle.push({ week: c.week, text: n.replace(/^⏳ /, "") }); }
   adv.updatedAt = Date.now();
 }
 

@@ -282,6 +282,7 @@ app.post("/api/campaign/edit", wrap((req) => {
     notes.push(`${def.name} → level ${c.buildings[id]}`);
   }
   for (const k of ["treasury", "prosperity", "reputation", "week"] as const) if (b[k] !== undefined) { c[k] = num(b[k], k === "week" ? 1 : k === "treasury" ? 0 : -99, 1_000_000); notes.push(`${k} → ${c[k]}`); }
+  if (b.week !== undefined) c.day = (c.week - 1) * 7 + 1;   // keep the living-world calendar in step
   if (b.materials) for (const k of ["timber", "iron", "herbs", "relic"] as const) if (b.materials[k] !== undefined) { c.materials[k] = num(b.materials[k], 0, 100_000); notes.push(`${k} → ${c.materials[k]}`); }
   if (b.season === "summer" || b.season === "winter") { c.season = b.season; notes.push(`season → ${b.season}`); }
   if (typeof b.addFlag === "string" && b.addFlag.trim()) { const f = b.addFlag.trim().slice(0, 60); if (!c.flags.includes(f)) c.flags.push(f); notes.push(`flag +${f}`); }

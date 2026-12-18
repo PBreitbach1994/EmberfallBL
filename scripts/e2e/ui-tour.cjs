@@ -37,6 +37,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.keyboard.press("Escape");
     await go(page, "town", "d-town");
     await go(page, "journal", "d-journal");
+    for (const tab of ["Threats", "Factions", "People"]) { await page.locator(".book .tabs button", { hasText: tab }).click(); await sleep(300); await page.screenshot({ path: `${OUT}/d-journal-${tab.toLowerCase()}.png` }); }
+    await go(page, "tavern");
+    await page.locator(".mpin-contract").first().click({ force: true }); await sleep(400);
+    await page.screenshot({ path: `${OUT}/d-world-contract.png` });
     await go(page, `adventure/${trek.id}`, "d-trek-day1");
     for (let i = 0; i < 8; i++) {
       if (await page.locator(".travel-btn:not([disabled])").count()) { await page.click(".travel-btn"); await sleep(900); await page.screenshot({ path: `${OUT}/d-trek-after-travel-${i}.png` }); continue; }
