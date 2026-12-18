@@ -10,7 +10,7 @@ import type {
   Ability, ActiveEffect, AttackOption, CombatCommand, Combatant, CommandResult, Condition, DamageType, EncounterState,
   GridMap, LogEntry, MonsterAction, MonsterDef, Point, TurnBudget,
 } from "../types.js";
-import { areaTiles, coverBonus, dist, findPath, hasLineOfSight, inBounds, occupant, passable, samePoint } from "./grid.js";
+import { areaTiles, coverBonus, dist, findPath, hasLineOfSight, inBounds, isHazard, occupant, passable, samePoint, tileAt } from "./grid.js";
 import { rageDamage, sneakDice, martialArtsDie, bardicDie, SORCERY_SLOT_COST } from "../data/classes.js";
 
 // ---------------------------------------------------------------------------------------------
@@ -315,7 +315,96 @@ export function applyDamage(enc: EncounterState, rng: Rng, target: Combatant, am
     log.push(entry("combat", `💥 ${source.name} takes ${amt} fire.`, target.id));
     applyDamage(enc, rng, source, amt, "fire", log, { sourceId: target.id, reaction: true });
   }
+  if (target.boss?.phases && !target.dead && target.hp > 0) bossPhases(enc, rng, target, log);
   return dmg;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Bosses: phases, legendary actions; and morale for the living
+
+function bossPhases(enc: EncounterState, rng: Rng, b: Combatant, log: LogEntry[]) {
+  const phases = [...(b.boss?.phases ?? [])].sort((x, y) => y.at - x.at);
+  let i = b.bossPhase ?? 0;
+  while (i < phases.length && b.hp <= phases[i].at * b.maxHp) {
+    const ph = phases[i++];
+    log.push(entry("system", `⚠ ${b.name}: ${ph.name}`, b.id));
+    log.push(entry("narration", ph.text, b.id));
+    if (ph.heal) heal(b, ph.heal, log, ph.name);
+    if (ph.enrage && b.monsterActions) {
+      b.monsterActions = b.monsterActions.map((a) => ({
+        ...a,
+        toHit: a.toHit !== undefined ? a.toHit + (ph.enrage!.hit ?? 0) : undefined,
+        damage: a.damage?.map((d, k) => (k === 0 ? { ...d, bonus: d.bonus + (ph.enrage!.dmg ?? 0) } : d)),
+      }));
+    }
+    if (ph.legendary) b.resources._legendBonus = (b.resources._legendBonus ?? 0) + ph.legendary;
+    for (const sm of ph.summon ?? []) {
+      const def = MONSTERS[sm.monsterId];
+      if (!def) continue;
+      for (let k = 0; k < sm.count; k++) {
+        const spot = freeSpotNear(enc, b.pos);
+        if (!spot) break;
+        const id = `${b.id}-s${enc.combatants.length}`;
+        const c = monsterCombatant(def, id, spot, rng, { name: `${def.name} (summoned)`, side: b.side, rollHp: false });
+        enc.combatants.push(c);
+        // summons act right after their master
+        const at = enc.order.indexOf(b.id);
+        enc.order.splice(at + 1, 0, id);
+        if (at + 1 <= enc.turnIndex) enc.turnIndex++;
+        log.push(entry("combat", `${c.name} appears!`, c.id));
+      }
+    }
+  }
+  b.bossPhase = i;
+}
+
+function freeSpotNear(enc: EncounterState, p: Point): Point | null {
+  for (let r = 1; r <= 4; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    const q = { x: p.x + dx, y: p.y + dy };
+    if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+    if (!inBounds(enc.map, q) || !passable(enc.map, q) || occupant(enc, q) || isHazard(enc.map, q)) continue;
+    const t = tileAt(enc.map, q);
+    if (t === "water" || t === "cover") continue;
+    return q;
+  }
+  return null;
+}
+
+/** At the end of each other creature's turn, a boss may spend a legendary action on a free strike. */
+function legendaryActions(enc: EncounterState, rng: Rng, ended: Combatant, log: LogEntry[]) {
+  for (const b of enc.combatants) {
+    if (b === ended || !b.boss?.legendary || isDown(b) || incapacitated(b) || b.fled) continue;
+    if ((b.resources._legend ?? 0) <= 0) continue;
+    const acts = (b.monsterActions ?? []).filter((a) => b.boss!.legendary!.actionIds.includes(a.id));
+    for (const act of acts) {
+      const reach = act.kind === "ranged" ? (act.range?.[0] ?? 30) : (act.reach ?? 5);
+      const foes = enc.combatants.filter((t) => hostile(b, t) && !isDown(t) && !t.fled && dist(b.pos, t.pos) <= reach && hasLineOfSight(enc.map, b.pos, t.pos))
+        .sort((x, y) => x.hp - y.hp);
+      if (!foes.length) continue;
+      b.resources._legend = (b.resources._legend ?? 0) - 1;
+      log.push(entry("combat", `⚡ Legendary action: ${b.name} strikes out with ${act.name}!`, b.id));
+      if (act.kind === "save") resolveMonsterSave(enc, rng, b, [foes[0]], act, log);
+      else resolveMonsterAttack(enc, rng, b, foes[0], act, log);
+      break;
+    }
+  }
+}
+
+const FEARLESS = ["undead", "construct", "elemental", "ooze", "plant"];
+/** Living foes may break when their leader falls or most of their side is down. Once per creature. */
+function moraleBreaks(enc: EncounterState, rng: Rng, c: Combatant, log: LogEntry[]): boolean {
+  if (c.side !== "enemy" || c.boss || c.resources._morale || isDown(c) || c.behavior === "mindless" || c.behavior === "leader") return false;
+  const type = (c.monsterId ? MONSTERS[c.monsterId]?.type : "") ?? "";
+  if (FEARLESS.some((t) => type.includes(t))) return false;
+  const side = enc.combatants.filter((x) => x.side === c.side);
+  const down = side.filter((x) => isDown(x) || x.fled || x.dead);
+  const leaderDown = side.some((x) => (x.boss || x.behavior === "leader") && (isDown(x) || x.fled || x.dead));
+  const routed = side.length >= 3 && down.length / side.length >= 2 / 3;
+  if (!leaderDown && !routed) return false;
+  c.resources._morale = 1;
+  if (makeSave(enc, rng, c, "wis", 10, log)) { log.push(entry("combat", `${c.name} stands its ground.`, c.id)); return false; }
+  log.push(entry("combat", `🏳 ${c.name} breaks and flees the fight!`, c.id));
+  return true;
 }
 
 function revertWildShape(c: Combatant, log: LogEntry[]) {
@@ -397,6 +486,7 @@ function attackAdvantage(enc: EncounterState, ctx: AttackContext, notes: string[
   if (t.effects.some((e) => e.kind === "faerieFire")) { adv++; notes.push("faerie fire"); }
   if (a.effects.some((e) => e.kind === "mockery")) { dis++; notes.push("mocked"); }
   if (ctx.isSpell && a.effects.some((e) => e.kind === "innateSorcery")) { adv++; notes.push("innate sorcery"); }
+  if (ctx.kind === "ranged" && tileAt(enc.map, a.pos) === "high" && tileAt(enc.map, t.pos) !== "high") { adv++; notes.push("high ground"); }
   if (ctx.kind === "ranged") {
     const enemyAdjacent = enc.combatants.some((o) => hostile(o, a) && !isDown(o) && !incapacitated(o) && dist(o.pos, a.pos) <= 5);
     if (enemyAdjacent) { dis++; notes.push("enemy adjacent"); }
@@ -598,7 +688,7 @@ function applyMastery(enc: EncounterState, rng: Rng, a: Combatant, t: Combatant,
       }
       return;
     case "push":
-      if (hit && !t.dead && (t.size !== "huge" && t.size !== "gargantuan")) pushAway(enc, a.pos, t, 10, log);
+      if (hit && !t.dead && (t.size !== "huge" && t.size !== "gargantuan")) pushAway(enc, a.pos, t, 10, log, rng);
       return;
     case "cleave":
       if (hit && !enc.budget.cleaveUsed && atk.kind === "melee") {
@@ -616,7 +706,7 @@ function applyMastery(enc: EncounterState, rng: Rng, a: Combatant, t: Combatant,
   }
 }
 
-function pushAway(enc: EncounterState, from: Point, t: Combatant, feet: number, log: LogEntry[]) {
+function pushAway(enc: EncounterState, from: Point, t: Combatant, feet: number, log: LogEntry[], rng: Rng) {
   const dx = Math.sign(t.pos.x - from.x), dy = Math.sign(t.pos.y - from.y);
   let moved = 0;
   for (let i = 0; i < feet / 5; i++) {
@@ -625,6 +715,41 @@ function pushAway(enc: EncounterState, from: Point, t: Combatant, feet: number, 
     t.pos = n; moved += 5;
   }
   if (moved) log.push(entry("combat", `${t.name} is pushed ${moved} ft.`, t.id));
+  // shoved into a hazard: it hurts
+  if (moved && isHazard(enc.map, t.pos)) enterHazard(enc, rng, t, log, true);
+}
+
+/** A creature enters a hazard square (or starts its turn in fire). Returns true if its movement stops. */
+export function enterHazard(enc: EncounterState, rng: Rng, c: Combatant, log: LogEntry[], forced = false): boolean {
+  if (isDown(c)) return false;
+  const t = tileAt(enc.map, c.pos);
+  if (t === "fire") {
+    // fire burns once per turn, however long you stand in it
+    const turnKey = enc.round * 100 + enc.turnIndex;
+    if (c.resources._burnedAt === turnKey) return false;
+    c.resources._burnedAt = turnKey;
+    const ok = makeSave(enc, rng, c, "dex", 12, log);
+    const r = roll(rng, "1d10").total;
+    const dmg = ok ? Math.floor(r / 2) : r;
+    log.push(entry("combat", `🔥 ${c.name} ${forced ? "is shoved into" : "is caught in"} the flames: ${dmg} fire.`, c.id));
+    applyDamage(enc, rng, c, dmg, "fire", log);
+    return false;
+  }
+  if (t === "brambles") {
+    const r = roll(rng, "1d4").total;
+    log.push(entry("combat", `🌿 Thorns rake ${c.name}: ${r} piercing.`, c.id));
+    applyDamage(enc, rng, c, r, "piercing", log);
+    return false;
+  }
+  if (t === "ice") {
+    if (c.conditions.includes("prone")) return false;
+    if (!makeSave(enc, rng, c, "dex", 10, log)) {
+      addCondition(c, "prone");
+      log.push(entry("combat", `🧊 ${c.name} slips on the ice and falls Prone!`, c.id));
+      return true;
+    }
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -692,6 +817,10 @@ function startTurn(enc: EncounterState, rng: Rng) {
       log.push(entry("combat", `${c.name} puts out the flames.`, c.id));
     }
   }
+  if (c.boss?.legendary) c.resources._legend = c.boss.legendary.perRound + (c.resources._legendBonus ?? 0);
+  if (moraleBreaks(enc, rng, c, log)) { c.fled = true; enc.log.push(...log); return; }
+  // starting a turn in fire burns
+  if (tileAt(enc.map, c.pos) === "fire" && !isDown(c)) enterHazard(enc, rng, c, log);
   log.push(entry("system", `— ${c.name}'s turn (round ${enc.round}) —`, c.id));
   // Death saves
   if (c.side === "party" && c.hp <= 0 && !c.dead && !c.stable) {
@@ -728,6 +857,7 @@ function endTurnInternal(enc: EncounterState, rng: Rng, log: LogEntry[]) {
   });
   // Rage ends if you didn't attack or take damage... (simplified: rage lasts the encounter, 10 rounds)
   expireEffects(enc, c.id, "end");
+  legendaryActions(enc, rng, c, log);
   enc.log.push(...log);
   checkEnd(enc);
   if (enc.status !== "active") return;
@@ -741,6 +871,7 @@ function endTurnInternal(enc: EncounterState, rng: Rng, log: LogEntry[]) {
   startTurn(enc, rng);
   // auto-skip incapacitated non-dying creatures
   const n = current(enc);
+  if (n.fled) { checkEnd(enc); if (enc.status === "active") endTurnInternal(enc, rng, []); return; }
   if (n.hp <= 0 || n.dead || incapacitated(n)) {
     if (n.side === "party" && n.hp <= 0 && !n.dead) { /* death save already rolled */ }
     else if (incapacitated(n)) enc.log.push(entry("combat", `${n.name} is ${n.conditions.filter((x) => ["paralyzed", "stunned", "unconscious", "incapacitated"].includes(x)).join(", ")} and can't act.`, n.id));
@@ -883,7 +1014,8 @@ export function applyCommand(enc: EncounterState, actorId: string, cmd: CombatCo
     }
     case "move": {
       if (a.conditions.includes("prone")) return fail("You are prone. Stand up first (costs half your speed).");
-      const res = findPath(enc, a, cmd.to, b.movement);
+      // take the safe way round hazards when it's within reach; otherwise the direct route
+      const res = findPath(enc, a, cmd.to, b.movement, true) ?? findPath(enc, a, cmd.to, b.movement);
       if (!res) return fail("Can't reach that square with your remaining movement.");
       if (res.cost > b.movement) return fail(`That move costs ${res.cost} ft; you have ${b.movement} ft left.`);
       let prev = a.pos;
@@ -892,8 +1024,10 @@ export function applyCommand(enc: EncounterState, actorId: string, cmd: CombatCo
         if (isDown(a) || incapacitated(a) || a.conditions.includes("prone") && a.hp <= 0) { log.push(entry("combat", `${a.name}'s movement is stopped.`, a.id)); break; }
         a.pos = step;
         prev = step;
+        if (isHazard(enc.map, step) && enterHazard(enc, rng, a, log)) { log.push(entry("combat", `${a.name}'s movement ends.`, a.id)); b.movement = 0; break; }
+        if (isDown(a)) break;
       }
-      b.movement -= res.cost;
+      b.movement = Math.max(0, b.movement - res.cost);
       a.effects = a.effects.filter((e) => e.kind !== "hidden" || true);
       log.push(entry("combat", `${a.name} moves to (${a.pos.x},${a.pos.y}).`, a.id, { path: res.path }));
       break;
@@ -1200,7 +1334,7 @@ export function applyCommand(enc: EncounterState, actorId: string, cmd: CombatCo
       }
       if (!t.dead && eff.rider === "thunderous") {
         if (!makeSave(enc, rng, t, "str", spellDc(a), log)) {
-          pushAway(enc, a.pos, t, 10, log);
+          pushAway(enc, a.pos, t, 10, log, rng);
           if (addCondition(t, "prone")) log.push(entry("combat", `${t.name} is knocked Prone!`, a.id));
         }
       }
@@ -1258,7 +1392,7 @@ export function applyCommand(enc: EncounterState, actorId: string, cmd: CombatCo
         if (res.hit && !t.dead && a.features.includes("openHandTechnique") && cmd.technique) {
           const dc = featureDc(a, "wis");
           if (cmd.technique === "addle") { t.effects.push({ id: `addle-${t.id}`, name: "Addled", source: a.id, kind: "noReactions", expires: "startOfOwnTurn" }); log.push(entry("combat", `${t.name} is addled and can't make Opportunity Attacks.`, a.id)); }
-          if (cmd.technique === "push" && !makeSave(enc, rng, t, "str", dc, log) && t.size !== "huge" && t.size !== "gargantuan") pushAway(enc, a.pos, t, 15, log);
+          if (cmd.technique === "push" && !makeSave(enc, rng, t, "str", dc, log) && t.size !== "huge" && t.size !== "gargantuan") pushAway(enc, a.pos, t, 15, log, rng);
           if (cmd.technique === "topple" && !makeSave(enc, rng, t, "dex", dc, log) && addCondition(t, "prone")) log.push(entry("combat", `${t.name} is knocked Prone!`, a.id));
         }
       }
@@ -1629,7 +1763,7 @@ function castSpell(enc: EncounterState, rng: Rng, a: Combatant, cmd: Extract<Com
       log.push(entry("combat", `💥 ${t.name} takes ${r} force.`, a.id));
       applyDamage(enc, rng, t, r, "force", log, { crit: res.crit, sourceId: a.id, attack: true });
       hexDamage(enc, rng, a, t, res.crit, log);
-      if (!t.dead && a.features.includes("repellingBlast") && t.size !== "huge" && t.size !== "gargantuan") pushAway(enc, a.pos, t, 10, log);
+      if (!t.dead && a.features.includes("repellingBlast") && t.size !== "huge" && t.size !== "gargantuan") pushAway(enc, a.pos, t, 10, log, rng);
     }
     return null;
   }
@@ -1668,7 +1802,7 @@ function castSpell(enc: EncounterState, rng: Rng, a: Combatant, cmd: Extract<Com
         const amt = ok ? (sp.save?.half ? Math.floor(rolled.total / 2) : 0) : rolled.total;
         if (amt > 0) { log.push(entry("combat", `💥 ${t.name} takes ${amt} ${sp.damage.type}.`, a.id)); applyDamage(enc, rng, t, amt, sp.damage.type, log, { sourceId: a.id }); }
       }
-      if (!ok && eff?.kind === "push" && !t.dead) pushAway(enc, a.pos, t, eff.feet, log);
+      if (!ok && eff?.kind === "push" && !t.dead) pushAway(enc, a.pos, t, eff.feet, log, rng);
       if (!ok && !t.dead && eff?.kind === "faerieFire") {
         removeCondition(t, "invisible");
         t.effects.push({ id: `ff-${t.id}`, name: "Faerie Fire", source: a.id, kind: "faerieFire", expires: "concentration", concentration: true });
@@ -1746,7 +1880,7 @@ function castSpell(enc: EncounterState, rng: Rng, a: Combatant, cmd: Extract<Com
       }
       if (!ok && !t.dead && eff?.kind === "mockery") t.effects.push({ id: `vm-${t.id}`, name: "Mocked", source: a.id, kind: "mockery", expires: "endOfOwnTurn" });
       if (!ok && !t.dead && eff?.kind === "dissonantWhispers") {
-        if (targetHasReaction(enc, t)) { useReaction(enc, t); log.push(entry("combat", `${t.name} flees from the whispers!`, t.id)); pushAway(enc, a.pos, t, effectiveSpeed(t), log); }
+        if (targetHasReaction(enc, t)) { useReaction(enc, t); log.push(entry("combat", `${t.name} flees from the whispers!`, t.id)); pushAway(enc, a.pos, t, effectiveSpeed(t), log, rng); }
       }
       if (!ok && eff?.kind === "condition" && !t.dead) {
         if (addCondition(t, eff.condition)) {

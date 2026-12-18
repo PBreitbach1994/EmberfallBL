@@ -12,6 +12,7 @@ import { mapFromAscii } from "../rules/grid.js";
 import { groupCheck, rollCheck, type CheckResult } from "../rules/checks.js";
 import type { Combatant } from "../types.js";
 import { BALANCE } from "./content/balance.js";
+import { bossFor } from "./content/bosses.js";
 import type { CampaignState, Difficulty, Effect, EncounterDef, EventCard, Outcome, Scenario, SceneCheck, SceneNode, SceneOption } from "./types.js";
 import { SKILL_ABILITY } from "../data/origins.js";
 import type { TrekState } from "./trek.js";
@@ -351,7 +352,10 @@ export function beginEncounter(adv: AdventureState, ctx: AdventureContext, def: 
     const n = counts[m.monsterId];
     const same = monsters.filter((x) => x.monsterId === m.monsterId).length;
     const name = m.name ?? (same > 1 ? `${md.name} ${n}` : md.name);
-    combatants.push(monsterCombatant(md, `m-${m.monsterId}-${n}-${combatants.length}`, { x: m.at[0], y: m.at[1] }, rng, { name, rollHp: false }));
+    const mc = monsterCombatant(md, `m-${m.monsterId}-${n}-${combatants.length}`, { x: m.at[0], y: m.at[1] }, rng, { name, rollHp: false });
+    const boss = bossFor(m.monsterId, m.name);
+    if (boss) { mc.boss = boss; mc.bossPhase = 0; if (boss.legendary) mc.resources._legend = boss.legendary.perRound; }
+    combatants.push(mc);
   }
   const extraHeroes = members.length - 4;
   if (def.scaling?.perExtraHero && extraHeroes > 0) {
@@ -488,7 +492,7 @@ export function settleEncounter(adv: AdventureState, ctx: AdventureContext): boo
     if (c.dead) adv.log.push(logEntry("death", `💀 ${s.name} has fallen. ${ctx.campaign.settings.hardcore || s.hardcore ? "In hardcore mode, death is final." : "Their body is carried back to Emberfall — the temple may yet bring them back."}`, s.id));
   }
   // kills & quest counters
-  const defeated = enc.combatants.filter((c) => c.side === "enemy" && c.dead);
+  const defeated = enc.combatants.filter((c) => c.side === "enemy" && (c.dead || c.fled));
   for (const m of defeated) {
     const md = m.monsterId ? MONSTERS[m.monsterId] : undefined;
     const counter = md?.type.includes("goblinoid") ? "killGoblinoid" : md?.type === "undead" ? "killUndead" : md?.type === "beast" ? "killBeast" : "killOther";

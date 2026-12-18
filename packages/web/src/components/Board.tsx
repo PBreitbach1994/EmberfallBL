@@ -119,6 +119,8 @@ export function Board(props: BoardProps) {
 function BoardDefs() {
   return (
     <defs>
+      <radialGradient id="fireGrad" cx="50%" cy="70%" r="70%"><stop offset="0%" stopColor="#ffb347" /><stop offset="60%" stopColor="#c8401a" /><stop offset="100%" stopColor="#4a1a0a" /></radialGradient>
+      <linearGradient id="iceGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#d6eefa" /><stop offset="100%" stopColor="#8fb8d4" /></linearGradient>
       <radialGradient id="tokWood" cx="40%" cy="35%" r="70%">
         <stop offset="0%" stopColor="#5a4330" />
         <stop offset="100%" stopColor="#2a1d14" />
@@ -190,6 +192,44 @@ const Terrain = memo(function Terrain({ map, T }: { map: GridMap; T: number }) {
               <path d={`M${X + T * 0.1} ${Y + T * 0.35} q${T * 0.1} ${-T * 0.08} ${T * 0.2} 0 t${T * 0.2} 0`} />
               <path d={`M${X + T * 0.45} ${Y + T * 0.7} q${T * 0.1} ${-T * 0.08} ${T * 0.2} 0 t${T * 0.2} 0`} />
             </g>
+          </g>,
+        );
+      } else if (t === "fire") {
+        out.push(
+          <g key={k + "fi"}>
+            <rect x={X + 1} y={Y + 1} width={T - 2} height={T - 2} rx={T * 0.12} fill="url(#fireGrad)" />
+            <g className="flame" style={{ animationDelay: `${-r(6) * 1.4}s`, transformOrigin: `${X + T / 2}px ${Y + T * 0.85}px` }}>
+              <path d={`M${X + T * 0.5} ${Y + T * 0.15} C${X + T * 0.78} ${Y + T * 0.45} ${X + T * 0.72} ${Y + T * 0.82} ${X + T * 0.5} ${Y + T * 0.85} C${X + T * 0.28} ${Y + T * 0.82} ${X + T * 0.22} ${Y + T * 0.48} ${X + T * 0.5} ${Y + T * 0.15}Z`} fill="#ff9a2e" />
+              <path d={`M${X + T * 0.5} ${Y + T * 0.42} C${X + T * 0.64} ${Y + T * 0.6} ${X + T * 0.6} ${Y + T * 0.8} ${X + T * 0.5} ${Y + T * 0.82} C${X + T * 0.4} ${Y + T * 0.8} ${X + T * 0.36} ${Y + T * 0.6} ${X + T * 0.5} ${Y + T * 0.42}Z`} fill="#ffe27a" />
+            </g>
+          </g>,
+        );
+      } else if (t === "brambles") {
+        const strokes = Array.from({ length: 6 }, (_, i) => {
+          const x0 = X + T * (0.1 + r(i + 1) * 0.8), y0 = Y + T * (0.15 + r(i + 4) * 0.7);
+          return `M${x0} ${y0} q${T * 0.12} ${-T * 0.14} ${T * 0.24} ${-T * 0.02} M${x0 + T * 0.08} ${y0 - T * 0.06} l${T * 0.04} ${-T * 0.06}`;
+        }).join(" ");
+        out.push(
+          <g key={k + "br"}>
+            <rect x={X + 1} y={Y + 1} width={T - 2} height={T - 2} fill="#3d4426" opacity={0.75} />
+            <path d={strokes} stroke="#7a5a2e" strokeWidth={1.4} fill="none" strokeLinecap="round" />
+            {[0, 1, 2].map((i) => <circle key={i} cx={X + T * (0.2 + r(i + 7) * 0.6)} cy={Y + T * (0.2 + r(i + 9) * 0.6)} r={T * 0.04} fill="#a83a2a" />)}
+          </g>,
+        );
+      } else if (t === "ice") {
+        out.push(
+          <g key={k + "ic"}>
+            <rect x={X + 1} y={Y + 1} width={T - 2} height={T - 2} fill="url(#iceGrad)" />
+            <path d={`M${X + T * 0.15} ${Y + T * 0.3} L${X + T * 0.45} ${Y + T * 0.55} L${X + T * 0.4} ${Y + T * 0.85} M${X + T * 0.45} ${Y + T * 0.55} L${X + T * 0.85} ${Y + T * 0.45}`} stroke="#e8f6ff" strokeWidth={0.9} fill="none" opacity={0.8} />
+            <path d={`M${X + T * 0.62} ${Y + T * 0.18} l${T * 0.14} ${T * 0.1}`} stroke="#ffffff" strokeWidth={1.6} opacity={0.7} strokeLinecap="round" />
+          </g>,
+        );
+      } else if (t === "high") {
+        out.push(
+          <g key={k + "hi"}>
+            <rect x={X + 1} y={Y + 1} width={T - 2} height={T - 2} fill={shade("#8a7a62", Math.round(r(1) * 10 - 5))} />
+            <rect x={X + 1} y={Y + T - T * 0.16} width={T - 2} height={T * 0.15} fill="#4a3e30" />
+            <path d={`M${X + T * 0.2} ${Y + T * 0.3} h${T * 0.25} M${X + T * 0.5} ${Y + T * 0.55} h${T * 0.3}`} stroke="#a8977c" strokeWidth={1} />
           </g>,
         );
       } else if (t === "pit") {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { AdventureAction, AdventureView, CombatCommand, Combatant, DamageType, EncounterState, Point, SpellDef } from "@tavern/engine";
 import { SPELLS, SORCERY_SLOT_COST, CHROMATIC_TYPES, areaTiles, current, describeCombatant, dist, eldritchBeams, hasLineOfSight, reachable, slotsRemaining } from "@tavern/engine";
 import { HpBar, Pill } from "../components/ui";
@@ -14,7 +14,18 @@ type Mode =
   | { kind: "point"; spellId?: string; slot?: number; breath?: boolean; feature?: "landsAid" | "moveMoonbeam"; metamagic?: "quickened" }
   | { kind: "target"; what: "help" | "stabilize" | "divineSpark" | "potion" | "layOnHands" | "martialArts" | "flurry" | "bardic"; technique?: "addle" | "push" | "topple" };
 
-const TILE_CLASS: Record<string, string> = { floor: "t-floor", wall: "t-wall", difficult: "t-diff", water: "t-water", pit: "t-pit", door: "t-door", cover: "t-cover" };
+const TERRAIN_HELP: Record<string, string> = {
+  difficult: "Difficult ground: costs double movement.",
+  water: "Water: costs double movement.",
+  cover: "Cover: +2 AC to whoever is behind it; blocks movement.",
+  pit: "Pit: impassable.",
+  door: "Door.",
+  fire: "Fire: entering it or starting your turn in it burns for 1d10 fire (Dex DC 12 halves). Shove enemies into it!",
+  brambles: "Brambles: double movement, and 1d4 piercing for each square you push through.",
+  ice: "Ice: Dex DC 10 when you step on it or fall Prone and stop.",
+  high: "High ground: ranged attacks from here against targets below have advantage.",
+};
+const LEGEND: [string, string][] = [["wall", "wall"], ["difficult", "difficult"], ["water", "water"], ["cover", "cover"], ["pit", "pit"], ["door", "door"], ["fire", "fire"], ["brambles", "brambles"], ["ice", "ice"], ["high", "high ground"]];
 
 export function Combat({ view, me, act, mapClickOverride }: {
   view: AdventureView;
@@ -104,7 +115,19 @@ export function Combat({ view, me, act, mapClickOverride }: {
     }
   };
 
-  const tilePx = Math.max(24, Math.min(48, Math.floor(760 / enc.map.width)));
+  // the board grows to fill the space it has (and the height of the screen)
+  const [wrapW, setWrapW] = useState(760);
+  const wrapRef = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWrapW(el.clientWidth));
+    ro.observe(el);
+    setWrapW(el.clientWidth);
+  }, []);
+  const maxH = typeof window !== "undefined" ? window.innerHeight - 260 : 700;
+  const tilePx = Math.max(24, Math.min(72, Math.floor((wrapW - 8) / enc.map.width), Math.floor(Math.max(300, maxH) / enc.map.height)));
+  const present = new Set(enc.map.tiles.flat());
+  const hoverTile = hover ? enc.map.tiles[hover.y]?.[hover.x] : undefined;
+  const bosses = enc.combatants.filter((c) => c.boss && !c.dead && !c.fled);
   const inspected = inspect ? enc.combatants.find((c) => c.id === inspect) : null;
   const order = enc.order.map((id) => enc.combatants.find((c) => c.id === id)!).filter(Boolean);
 
@@ -114,17 +137,38 @@ export function Combat({ view, me, act, mapClickOverride }: {
         <h2>⚔ {enc.name} <span className="muted small">Round {enc.round}</span></h2>
         {enc.objective && <div className="small">Objective: {enc.objective}</div>}
       </div>
+      {bosses.map((b) => {
+        const phases = [...(b.boss?.phases ?? [])].sort((x, y) => y.at - x.at);
+        const pct = Math.max(0, Math.min(1, b.hp / Math.max(1, b.maxHp)));
+        return (
+          <div key={b.id} className="boss-bar">
+            <div className="boss-name"><span className="crown">♛</span> {b.name}{b.boss?.title && <span className="muted small"> — {b.boss.title}</span>}</div>
+            <div className="boss-hp" role="progressbar" aria-valuenow={b.hp} aria-valuemax={b.maxHp} aria-label={`${b.name} health`}>
+              <div className="boss-fill" style={{ width: `${pct * 100}%` }} />
+              {phases.map((ph, i) => <div key={i} className={`boss-tick ${i < (b.bossPhase ?? 0) ? "passed" : ""}`} style={{ left: `${ph.at * 100}%` }} title={`${ph.name} at ${Math.round(ph.at * 100)}%`} />)}
+              <span className="boss-num">{Math.max(0, b.hp)} / {b.maxHp}</span>
+            </div>
+            {b.boss?.legendary && <div className="small muted">Legendary actions: {"◆".repeat(Math.max(0, b.resources._legend ?? 0))}{"◇".repeat(Math.max(0, b.boss.legendary.perRound + (b.resources._legendBonus ?? 0) - (b.resources._legend ?? 0)))} — strikes between other creatures' turns</div>}
+          </div>
+        );
+      })}
       <div className="turnorder">
-        {order.map((c) => (
-          <button key={c.id} className={`turn ${c.id === actor.id ? "now" : ""} side-${c.side} ${c.dead || c.fled ? "gone" : ""}`} onClick={() => setInspect(c.id)} title={describeCombatant(c)}>
-            <Emblem classId={c.classId} monsterType={c.monsterId ? MONSTERS[c.monsterId]?.type ?? "" : undefined} size={18} />
-            <span>{initials(c.name)}</span>
-            <HpBar hp={c.hp} max={c.maxHp} small />
-          </button>
-        ))}
+        {order.map((c, i) => {
+          const nextIdx = (() => { for (let k = 1; k <= order.length; k++) { const n = order[(enc.turnIndex + k) % order.length]; if (n && !n.dead && !n.fled) return (enc.turnIndex + k) % order.length; } return -1; })();
+          return (
+            <button key={c.id} className={`turn ${c.id === actor.id ? "now" : ""} ${i === nextIdx ? "next" : ""} ${c.boss ? "is-boss" : ""} side-${c.side} ${c.dead || c.fled ? "gone" : ""}`} onClick={() => setInspect(c.id)} title={`${describeCombatant(c)}${c.fled ? " — fled" : ""}`}>
+              {c.boss && <span className="crown">♛</span>}
+              <Emblem classId={c.classId} monsterType={c.monsterId ? MONSTERS[c.monsterId]?.type ?? "" : undefined} size={18} />
+              <span>{initials(c.name)}</span>
+              <HpBar hp={c.hp} max={c.maxHp} small />
+              {i === nextIdx && <span className="turn-tag">next</span>}
+              {c.fled && <span className="turn-tag">fled</span>}
+            </button>
+          );
+        })}
       </div>
       <div className="combat-body">
-        <div className="gridwrap boardwrap">
+        <div className="gridwrap boardwrap" ref={wrapRef}>
           <Board
             enc={enc}
             tilePx={tilePx}
@@ -139,9 +183,9 @@ export function Combat({ view, me, act, mapClickOverride }: {
             hover={hover}
           />
           <div className="legend small muted">
-            <span><i className="sw t-wall" /> wall</span><span><i className="sw t-diff" /> difficult</span><span><i className="sw t-water" /> water</span>
-            <span><i className="sw t-cover" /> cover</span><span><i className="sw t-pit" /> pit</span><span><i className="sw t-door" /> door</span>
+            {LEGEND.filter(([t]) => present.has(t as never)).map(([t, label]) => <span key={t} title={TERRAIN_HELP[t]}><i className={`sw t-${t}`} /> {label}</span>)}
           </div>
+          {hoverTile && TERRAIN_HELP[hoverTile] && <div className="terrain-hint small">{TERRAIN_HELP[hoverTile]}</div>}
           {inspected && <Inspect c={inspected} onClose={() => setInspect(null)} />}
         </div>
         <div className="combat-side">

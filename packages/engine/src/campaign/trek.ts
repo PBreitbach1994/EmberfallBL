@@ -251,7 +251,7 @@ function dayText(rng: Rng, t: Terrain, w: Weather, moved: number, left: number, 
 
 const OPEN_MAP = [
   "##############",
-  "#............#",
+  "#HH........HH#",
   "#..%......%..#",
   "#............#",
   "#....::::....#",
@@ -262,13 +262,13 @@ const OPEN_MAP = [
 ];
 const FOREST_MAP = [
   "##############",
-  "#%.:..%...:.%#",
-  "#..:........:#",
+  "#%.*..%...*.%#",
+  "#..*........*#",
   "#.%....%..%..#",
-  "#....::::....#",
+  "#....****....#",
   "#..%.....%...#",
-  "#.:...%....:.#",
-  "#%..:....%...#",
+  "#.*...%....*.#",
+  "#%..*....%...#",
   "##############",
 ];
 const MARSH_MAP = [
@@ -285,7 +285,7 @@ const MARSH_MAP = [
 const PEAK_MAP = [
   "##############",
   "####..%..#####",
-  "#....::.....##",
+  "#HH..::...HH##",
   "#..%....%....#",
   "#.##.........#",
   "#.##....%.:..#",
@@ -305,9 +305,10 @@ export function spawnSpots(map: string[], n: number): [number, number][] {
   const h = map.length, w = map[0].length;
   const cx = (w - 1) / 2, cy = (h - 1) / 2;
   const open: { p: [number, number]; d: number }[] = [];
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (map[y][x] === "." || map[y][x] === ":") open.push({ p: [x, y], d: Math.hypot((x - cx) / w, (y - cy) / h) });
+  const standable = (ch?: string) => ch === "." || ch === ":" || ch === "H" || ch === "*" || ch === "=";
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (standable(map[y][x])) open.push({ p: [x, y], d: Math.hypot((x - cx) / w, (y - cy) / h) });
   // prefer the authored lurking spots when they're open, then the furthest open squares
-  const pref = LURK.filter(([x, y]) => map[y]?.[x] === "." || map[y]?.[x] === ":");
+  const pref = LURK.filter(([x, y]) => standable(map[y]?.[x]));
   const rest = open.sort((a, b) => b.d - a.d).map((o) => o.p).filter((p) => !pref.some((q) => q[0] === p[0] && q[1] === p[1]));
   const all = [...pref, ...rest];
   return Array.from({ length: n }, (_, i) => all[i % all.length]);

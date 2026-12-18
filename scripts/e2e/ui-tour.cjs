@@ -19,6 +19,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const a = (await api("POST", "/api/characters/quick", { name: "Torvald", classId: "fighter", species: "human", background: "soldier" }, phill.token)).character;
   const b = (await api("POST", "/api/characters/quick", { name: "Ilse", classId: "wizard", species: "elf", background: "sage" }, phill.token)).character;
   const trek = (await api("POST", "/api/adventures", { scenarioId: "warren", characterIds: [a.id, b.id], companionIds: [], dmMode: "scripted", openSeats: 1 }, phill.token)).view;
+  // a boss battle: the Hollow King's throne room (fire, high ground, a boss with phases and legendary actions)
+  for (const id of ["warren", "chapel"]) await api("POST", "/api/campaign/edit", { scenario: { id, state: "completed" } }, phill.token);
+  await api("POST", "/api/campaign/edit", { scenario: { id: "hollowKing", state: "available" } }, phill.token);
+  const c1 = (await api("POST", "/api/characters/quick", { name: "Brakka", classId: "fighter", species: "dwarf", background: "soldier" }, phill.token)).character;
+  const c2 = (await api("POST", "/api/characters/quick", { name: "Sister Ama", classId: "cleric", species: "human", background: "acolyte" }, phill.token)).character;
+  const bossRes = await api("POST", "/api/adventures", { scenarioId: "hollowKing", characterIds: [c1.id, c2.id], companionIds: [], dmMode: "human", openSeats: 0 }, phill.token);
+  if (!bossRes.view) console.log("boss adventure refused:", JSON.stringify(bossRes));
+  const bossAdv = bossRes.view;
+  const goto = await api("POST", `/api/adventures/${bossAdv.id}/act`, { action: { kind: "dmGoto", nodeId: "ritual" } }, phill.token);
+  if (!goto.view?.encounter) console.log("boss battle did not start:", JSON.stringify(goto).slice(0, 300));
   const browser = await chromium.launch(); const errors = [];
   const session = async (opts, tag, steps) => {
     const ctx = await browser.newContext(opts); const page = await ctx.newPage();
@@ -48,10 +58,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       break;
     }
     await go(page, "tavern", "d-world-after");
+    await go(page, `adventure/${bossAdv.id}`, "d-boss");
+    const fire = page.locator(".battleboard");
+    const box = await fire.boundingBox();
+    if (box) { await page.mouse.move(box.x + box.width * (2.5 / 18), box.y + box.height * (1.5 / 13)); await sleep(300); await page.screenshot({ path: `${OUT}/d-boss-hover.png` }); }
   });
   await session({ ...devices["iPhone 13"] }, "phone", async (page) => {
     await go(page, "tavern", "m-world");
     await go(page, `adventure/${trek.id}`, "m-trek");
+    await go(page, `adventure/${bossAdv.id}`, "m-boss");
   });
   console.log(JSON.stringify({ errors }));
   await browser.close(); srv.kill();

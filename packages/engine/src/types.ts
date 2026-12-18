@@ -271,7 +271,9 @@ export interface MonsterDef {
 
 export interface Point { x: number; y: number }
 
-export type Tile = "floor" | "wall" | "difficult" | "water" | "pit" | "door" | "cover";
+export type Tile = "floor" | "wall" | "difficult" | "water" | "pit" | "door" | "cover"
+  // Phase 4 terrain: hazards and high ground
+  | "fire" | "brambles" | "ice" | "high";
 
 export interface GridMap {
   width: number;
@@ -307,7 +309,24 @@ export interface ActiveEffect {
   concentration?: boolean;
 }
 
+/** Boss rules: phases that trigger as the boss is hurt, and legendary actions between other creatures' turns. */
+export interface BossPhase {
+  /** triggers when HP falls to this fraction of max (e.g. 0.5) */
+  at: number;
+  name: string;
+  text: string;
+  heal?: number;
+  summon?: { monsterId: string; count: number }[];
+  enrage?: { hit?: number; dmg?: number };
+  /** extra legendary actions per round from now on */
+  legendary?: number;
+}
+export interface BossDef { title?: string; phases?: BossPhase[]; legendary?: { perRound: number; actionIds: string[] } }
+
 export interface Combatant {
+  /** set for bosses (from the boss table) */
+  boss?: BossDef;
+  bossPhase?: number;
   id: string;
   name: string;
   side: "party" | "enemy" | "neutral";

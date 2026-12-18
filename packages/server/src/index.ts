@@ -397,7 +397,7 @@ app.post("/api/content/draft", wrap(async (req) => {
   if (idea.length < 5) throw new HttpError(400, "Describe what you want in a sentence.");
   const monsters = Object.values(MONSTERS).filter((m) => game.content.visibleId(m.id, c)).map((m) => `${m.id} (${m.name}, CR ${m.cr}, ${m.type})`).join("; ");
   const items = [...Object.keys(GEAR)].filter((id) => game.content.visibleId(id, c)).join(", ");
-  const catalog = `Valid monster ids for encounters: ${monsters}\nValid item ids for item effects: ${items}\nValid skills: ${Object.keys(SKILL_ABILITY).join(", ")}\nMap legend: # wall, . floor, : difficult, ~ water, % cover. Coordinates are [x (column), y (row)], 0-based, and every creature must stand on . or :. Scenario node ids must match their keys.`;
+  const catalog = `Valid monster ids for encounters: ${monsters}\nValid item ids for item effects: ${items}\nValid skills: ${Object.keys(SKILL_ABILITY).join(", ")}\nMap legend: # wall, . floor, : difficult, ~ water, % cover, ^ fire (burns), * brambles (difficult, scratches), = ice (Dex save or fall prone), H high ground (ranged advantage against targets below). Coordinates are [x (column), y (row)], 0-based, and every creature must start on . : H * or =, never in fire, water or cover. Scenario node ids must match their keys.`;
   const parse = (txt: string) => { const a = txt.indexOf("{"), b = txt.lastIndexOf("}"); if (a < 0 || b < a) return null; try { return JSON.parse(txt.slice(a, b + 1)); } catch { return null; } };
   let raw = await draftContent(c, kind, idea, CONTENT_TEMPLATES[kind], catalog);
   let data = parse(raw);

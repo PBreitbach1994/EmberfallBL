@@ -20,23 +20,29 @@ function alliesOf(enc: EncounterState, c: Combatant) {
 }
 
 /** Best tile to stand on to be within `range` ft of target, minimising movement; null if none reachable this turn. */
-function approachTile(enc: EncounterState, c: Combatant, target: Combatant, range: number, budget: number, preferFar = false): Point | null {
-  const tiles = reachable(enc, c, budget);
+function approachTile(enc: EncounterState, c: Combatant, target: Combatant, range: number, budget: number, preferFar = false, avoid = true): Point | null {
+  const tiles = reachable(enc, c, budget, avoid);
   let best: { p: Point; score: number } | null = null;
   for (const [k, cost] of tiles) {
     const [x, y] = k.split(",").map(Number);
     const p = { x, y };
     const d = dist(p, target.pos);
     if (d > range || !hasLineOfSight(enc.map, p, target.pos)) continue;
-    const score = preferFar ? -d * 10 + cost * 0.1 : cost + d * 0.01;
+    // ranged creatures like high ground; everyone prefers standing beside cover when shooting
+    const t = enc.map.tiles[p.y][p.x];
+    const perch = preferFar && t === "high" ? -60 : 0;
+    const score = (preferFar ? -d * 10 + cost * 0.1 : cost + d * 0.01) + perch;
     if (!best || score < best.score) best = { p, score };
   }
+  // nothing safe in reach: accept a path through hazards
+  if (!best && avoid) return approachTile(enc, c, target, range, budget, preferFar, false);
   return best?.p ?? null;
 }
 
 /** Move as close as possible to target. */
 function closerTile(enc: EncounterState, c: Combatant, target: Combatant, budget: number): Point | null {
-  const tiles = reachable(enc, c, budget);
+  const safe = reachable(enc, c, budget, true);
+  const tiles = safe.size > 1 ? safe : reachable(enc, c, budget);
   let best: { p: Point; d: number; cost: number } | null = null;
   for (const [k, cost] of tiles) {
     const [x, y] = k.split(",").map(Number);

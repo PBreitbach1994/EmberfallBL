@@ -118,7 +118,7 @@ export function validateScenario(s: Partial<Scenario>, errs: string[] = [], ctx 
       const spot = (xy: [number, number], what: string) => {
         if (!Array.isArray(xy) || !isNum(xy[0], 0, map.width - 1) || !isNum(xy[1], 0, map.height - 1)) { errs.push(`${ew}: ${what} at ${JSON.stringify(xy)} is off the map.`); return; }
         const t = map.tiles[xy[1]][xy[0]];
-        if (t !== "floor" && t !== "difficult") errs.push(`${ew}: ${what} at [${xy}] is on ${t}, not floor.`);
+        if (t !== "floor" && t !== "difficult" && t !== "high" && t !== "brambles" && t !== "ice") errs.push(`${ew}: ${what} at [${xy}] is on ${t}, not floor.`);
         const k = xy.join(","); if (taken.has(k)) errs.push(`${ew}: two creatures share [${xy}].`); taken.add(k);
       };
       if (!Array.isArray(e.partyStart) || e.partyStart.length < 4) errs.push(`${ew}: partyStart needs at least 4 spots (6 recommended).`);

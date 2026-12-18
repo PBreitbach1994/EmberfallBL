@@ -22,7 +22,13 @@ export function passable(map: GridMap, p: Point): boolean {
 
 export function moveCost(map: GridMap, p: Point): number {
   const t = tileAt(map, p);
-  return t === "difficult" || t === "water" ? 10 : 5;
+  return t === "difficult" || t === "water" || t === "brambles" ? 10 : 5;
+}
+
+/** Tiles that hurt or trip whoever enters them. */
+export function isHazard(map: GridMap, p: Point): boolean {
+  const t = tileAt(map, p);
+  return t === "fire" || t === "brambles" || t === "ice";
 }
 
 /** Bresenham line between two points (inclusive). */
@@ -77,7 +83,7 @@ export interface PathResult { path: Point[]; cost: number }
  * Cheapest path for `mover` to `to` (Dijkstra). Hostile creatures block movement; allies can be passed
  * through but not ended on. Returns null if unreachable.
  */
-export function findPath(enc: EncounterState, mover: Combatant, to: Point, maxCost = Infinity): PathResult | null {
+export function findPath(enc: EncounterState, mover: Combatant, to: Point, maxCost = Infinity, avoidHazards = false): PathResult | null {
   const { map } = enc;
   if (!inBounds(map, to) || !passable(map, to)) return null;
   const end = occupant(enc, to);
@@ -96,6 +102,7 @@ export function findPath(enc: EncounterState, mover: Combatant, to: Point, maxCo
     for (const d of DIRS) {
       const n = { x: p.x + d.x, y: p.y + d.y };
       if (!inBounds(map, n) || !passable(map, n)) continue;
+      if (avoidHazards && isHazard(map, n) && !samePoint(n, to)) continue;
       // no corner cutting through two walls
       if (d.x !== 0 && d.y !== 0 && !passable(map, { x: p.x + d.x, y: p.y }) && !passable(map, { x: p.x, y: p.y + d.y })) continue;
       const occ = occupant(enc, n);
@@ -123,7 +130,7 @@ export function findPath(enc: EncounterState, mover: Combatant, to: Point, maxCo
 }
 
 /** All tiles reachable with the given movement budget, with their cost. */
-export function reachable(enc: EncounterState, mover: Combatant, budget: number): Map<string, number> {
+export function reachable(enc: EncounterState, mover: Combatant, budget: number, avoidHazards = false): Map<string, number> {
   const { map } = enc;
   const out = new Map<string, number>();
   const k = (p: Point) => `${p.x},${p.y}`;
@@ -135,6 +142,7 @@ export function reachable(enc: EncounterState, mover: Combatant, budget: number)
     for (const d of DIRS) {
       const n = { x: p.x + d.x, y: p.y + d.y };
       if (!inBounds(map, n) || !passable(map, n)) continue;
+      if (avoidHazards && isHazard(map, n)) continue;
       if (d.x !== 0 && d.y !== 0 && !passable(map, { x: p.x + d.x, y: p.y }) && !passable(map, { x: p.x, y: p.y + d.y })) continue;
       const occ = occupant(enc, n);
       if (occ && occ.id !== mover.id && occ.side !== mover.side && occ.hp > 0) continue;
@@ -205,7 +213,7 @@ export function adjacentFree(enc: EncounterState, p: Point): Point[] {
 
 /** ASCII rendering for AI prompts and debugging. */
 export function renderAscii(enc: EncounterState): string {
-  const glyph: Record<string, string> = { floor: ".", wall: "#", difficult: ":", water: "~", pit: "O", door: "+", cover: "%" };
+  const glyph: Record<string, string> = { floor: ".", wall: "#", difficult: ":", water: "~", pit: "O", door: "+", cover: "%", fire: "^", brambles: "*", ice: "=", high: "H" };
   const rows: string[] = [];
   const header = "   " + Array.from({ length: enc.map.width }, (_, x) => String(x % 10)).join("");
   rows.push(header);
@@ -223,9 +231,10 @@ export function renderAscii(enc: EncounterState): string {
   return rows.join("\n");
 }
 
-/** Build a GridMap from rows of characters: '#' wall, '.' floor, ':' difficult, '~' water, 'O' pit, '+' door, '%' cover */
+/** Build a GridMap from rows of characters: '#' wall, '.' floor, ':' difficult, '~' water, 'O' pit, '+' door, '%' cover,
+ *  '^' fire, '*' brambles, '=' ice, 'H' high ground */
 export function mapFromAscii(rows: string[]): GridMap {
-  const t: Record<string, GridMap["tiles"][number][number]> = { "#": "wall", ".": "floor", ":": "difficult", "~": "water", O: "pit", "+": "door", "%": "cover" };
+  const t: Record<string, GridMap["tiles"][number][number]> = { "#": "wall", ".": "floor", ":": "difficult", "~": "water", O: "pit", "+": "door", "%": "cover", "^": "fire", "*": "brambles", "=": "ice", H: "high" };
   const width = Math.max(...rows.map((r) => r.length));
   return {
     width, height: rows.length,
