@@ -33,12 +33,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await api("POST", "/api/characters/quick", { name: "Wynn", classId: "rogue", species: "halfling", background: "criminal" }, phill.token);
   await api("POST", "/api/campaign/edit", { treasury: 400, materials: { timber: 8, iron: 4, herbs: 4 } }, phill.token);
   for (const id of ["alchemist", "watchtower"]) await api("POST", "/api/town/build", { buildingId: id }, phill.token);
+  // a shared table: Bea joins the campaign and Phill's job; Phill votes and talks; Mallory can still take a seat
+  const camp0 = (await api("GET", "/api/campaign", undefined, phill.token)).campaign;
+  const bea = await api("POST", "/api/auth/join", { name: "Bea", inviteCode: "secret" });
+  const mallory = await api("POST", "/api/auth/join", { name: "Mallory", inviteCode: "secret" });
+  for (const u of [bea, mallory]) await api("POST", "/api/campaigns/join", { code: camp0.joinCode }, u.token);
+  const odo = (await api("POST", "/api/characters/quick", { name: "Odo", classId: "fighter", species: "human", background: "soldier" }, phill.token)).character;
+  const cass = (await api("POST", "/api/characters/quick", { name: "Cass", classId: "cleric", species: "dwarf", background: "acolyte" }, bea.token)).character;
+  await api("POST", "/api/characters/quick", { name: "Mags", classId: "rogue", species: "elf", background: "criminal" }, mallory.token);
+  const shared = (await api("POST", "/api/adventures", { scenarioId: "cellar", characterIds: [odo.id], companionIds: [], dmMode: "scripted", openSeats: 2 }, phill.token)).view;
+  await api("POST", `/api/adventures/${shared.id}/join`, { characterId: cass.id }, bea.token);
+  const firstOpt = shared.node.options.find((o) => o.available);
+  await api("POST", `/api/adventures/${shared.id}/act`, { characterId: odo.id, action: { kind: "choose", optionId: firstOpt.id } }, phill.token);
+  await api("POST", `/api/adventures/${shared.id}/act`, { characterId: odo.id, action: { kind: "chat", text: "Back in five — grabbing snacks!" } }, phill.token);
   const browser = await chromium.launch(); const errors = [];
-  const session = async (opts, tag, steps) => {
+  const session = async (opts, tag, steps, who = phill) => {
     const ctx = await browser.newContext(opts); const page = await ctx.newPage();
     page.on("pageerror", (e) => errors.push(`${tag}: ${e}`));
     await page.goto(base);
-    await page.evaluate(([t, u]) => { localStorage.setItem("tavern.token", t); localStorage.setItem("tavern.user", JSON.stringify(u)); localStorage.setItem("tavern.spellTutorialSeen", JSON.stringify(["fighter", "wizard"])); }, [phill.token, phill.user]);
+    await page.evaluate(([t, u]) => { localStorage.setItem("tavern.token", t); localStorage.setItem("tavern.user", JSON.stringify(u)); localStorage.setItem("tavern.spellTutorialSeen", JSON.stringify(["fighter", "wizard"])); }, [who.token, who.user]);
     await steps(page);
     await ctx.close();
   };
@@ -79,6 +92,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const box = await fire.boundingBox();
     if (box) { await page.mouse.move(box.x + box.width * (2.5 / 18), box.y + box.height * (1.5 / 13)); await sleep(300); await page.screenshot({ path: `${OUT}/d-boss-hover.png` }); }
   });
+  // the shared table, seen by each player
+  await session({ viewport: { width: 1440, height: 900 } }, "bea", async (page) => {
+    await go(page, "tavern", "t-bea-world");
+    await go(page, `adventure/${shared.id}`, "t-bea-vote");
+    await page.locator(".chat-btn").click(); await sleep(400);
+    await page.screenshot({ path: `${OUT}/t-bea-chat.png` });
+  }, bea);
+  await session({ viewport: { width: 1440, height: 900 } }, "mallory", async (page) => {
+    await go(page, `adventure/${shared.id}`, "t-mallory-seat");
+  }, mallory);
   await session({ ...devices["iPhone 13"] }, "phone", async (page) => {
     await go(page, "tavern", "m-world");
     await go(page, "town", "m-town");

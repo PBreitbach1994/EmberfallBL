@@ -62,6 +62,10 @@ export interface AdventureState {
   openSeats: number;
   /** Embers paid out to each human player when the adventure ended (userId -> amount) */
   embersAwarded?: Record<string, number>;
+  /** an open party vote on the current choice (Phase 6) */
+  vote?: import("./table.js").TableVote;
+  /** table talk, out of character */
+  chat?: import("./table.js").ChatLine[];
 }
 
 export interface AdventureContext {

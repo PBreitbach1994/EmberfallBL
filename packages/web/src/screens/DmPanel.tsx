@@ -38,6 +38,8 @@ export function DmPanel({ view, act, spawning, setSpawning }: {
         </details>
       )}
 
+      <PartyTools view={view} act={act} />
+
       <h3>Narrate</h3>
       <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="Describe what happens, speak as an NPC…" />
       <div className="row end"><button className="primary" disabled={!text.trim()} onClick={async () => { await act({ kind: "dmNarrate", text: text.trim() }); setText(""); }}>Narrate</button></div>
@@ -111,4 +113,37 @@ export function DmPanel({ view, act, spawning, setSpawning }: {
 
 export function spawnAction(monsterId: string, at: Point): AdventureAction {
   return { kind: "dmSpawn", monsterId, at };
+}
+
+const CONDITIONS = ["blinded", "charmed", "deafened", "frightened", "grappled", "incapacitated", "invisible", "paralyzed", "poisoned", "prone", "restrained", "stunned", "unconscious"];
+
+/** The DM's quick controls over the party: hurt or heal a hero, and set conditions. */
+function PartyTools({ view, act }: { view: AdventureView; act: (a: AdventureAction, characterId?: string) => Promise<void> }) {
+  const [amount, setAmount] = useState(5);
+  const [cond, setCond] = useState("poisoned");
+  return (
+    <details open className="dm-party">
+      <summary>Party</summary>
+      <div className="row wrap small">
+        <label>Amount <input type="number" min={1} max={200} value={amount} onChange={(e) => setAmount(Math.max(1, Math.min(200, Number(e.target.value) || 1)))} style={{ width: 60 }} /></label>
+        <label>Condition <select value={cond} onChange={(e) => setCond(e.target.value)}>{CONDITIONS.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
+      </div>
+      <ul className="dm-party-list">
+        {view.party.map((p) => {
+          const has = p.conditions.includes(cond as never);
+          return (
+            <li key={p.characterId}>
+              <span><strong>{p.name}</strong> <span className="muted small">{p.hp}/{p.maxHp} HP{p.conditions.length ? ` · ${p.conditions.join(", ")}` : ""}</span></span>
+              <span className="row">
+                <button className="tiny" disabled={p.dead} onClick={() => act({ kind: "dmHp", characterId: p.characterId, amount: -amount })} title={`Deal ${amount} damage`}>−{amount}</button>
+                <button className="tiny" disabled={p.dead} onClick={() => act({ kind: "dmHp", characterId: p.characterId, amount })} title={`Heal ${amount} HP`}>+{amount}</button>
+                <button className="tiny" disabled={p.dead} onClick={() => act({ kind: "dmCondition", characterId: p.characterId, condition: cond, on: !has })}>{has ? `Clear ${cond}` : `Make ${cond}`}</button>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="small muted">Use 💬 Table at the top to whisper to one player.</p>
+    </details>
+  );
 }

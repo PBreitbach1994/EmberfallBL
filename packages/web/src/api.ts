@@ -129,7 +129,10 @@ export function subscribeAdventure(id: string) {
   subscriptions.add(id);
   connect();
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "subscribe", adventureId: id }));
-  return () => { subscriptions.delete(id); };
+  return () => {
+    subscriptions.delete(id);
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "unsubscribe", adventureId: id }));
+  };
 }
 
 /** Live view of one adventure: initial fetch + websocket pushes. */

@@ -19,6 +19,7 @@ import { Adventure } from "./screens/Adventure";
 import { Admin } from "./screens/Admin";
 import { DiceModeToggle } from "./components/DiceArena";
 import { useSound } from "./sound";
+import { NotifyToggle, useTurnAlerts } from "./components/table/TurnAlerts";
 import { LanternIcon } from "./components/art/LanternIcon";
 
 export type Screen =
@@ -176,6 +177,7 @@ export function App() {
     refreshRewards();
   }, [user, refreshCampaigns, refreshCharacters, refreshRewards]);
 
+  const waiting = useTurnAlerts(user?.id, campaignId, screen.name === "adventure" ? screen.id : undefined);
   useServerMessages((m) => {
     if (m.type === "campaign") { refreshCampaigns(); refreshCampaign(); refreshCharacters(); refreshRewards(); }
   });
@@ -220,6 +222,12 @@ export function App() {
         <div className="userbox">
           {rewards && <button className="linkbtn embers-btn" onClick={() => go({ name: "shop" })} title="Embers — spend them in the Curio Shop">🔥 {rewards.embers}</button>}
           <DiceModeToggle />
+          {waiting.length > 0 && !(screen.name === "adventure" && waiting.some((w) => w.id === screen.id)) && (
+            <button className="turn-pill" onClick={() => go({ name: "adventure", id: waiting[0].id })} title={waiting.map((w) => w.title).join(", ")}>
+              ⚔ Your turn{waiting.length > 1 ? ` (${waiting.length})` : ""}: {waiting[0].title}
+            </button>
+          )}
+          <NotifyToggle />
           <SoundToggle />
           <span className="who">{user.name}</span>
           <button className="linkbtn" onClick={logout}>Leave</button>
@@ -231,6 +239,7 @@ export function App() {
           return (
             <button key={r.s.name} className={`rail-btn ${active ? "active" : ""}`} onClick={() => go(r.s)} aria-current={active ? "page" : undefined}>
               <Icon name={r.icon} /><span>{r.label}</span>
+              {r.s.name === "tavern" && waiting.length > 0 && <span className="rail-badge" aria-label={`${waiting.length} waiting on you`}>{waiting.length}</span>}
             </button>
           );
         })}

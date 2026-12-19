@@ -90,6 +90,14 @@ export interface AdventureView {
   summary?: { xp: number; gold: number; outcome: string; embers?: number };
   /** dice skin per roller (character id and combatant id) so everyone sees each player's dice */
   diceSkins?: Record<string, string>;
+  /** the party's open vote on the current choice */
+  vote?: { kind: "choose" | "event" | "camp"; openedAt: number; voters: { userId: string; name: string; optionId?: string }[]; canCall: boolean };
+  /** table talk this viewer may see */
+  chat?: { id: string; userId: string; name: string; text: string; at: number; to?: string; toName?: string }[];
+  /** who has this adventure open right now */
+  present?: string[];
+  /** the users the table is waiting on (their turn in battle, or their vote) */
+  waitingOn?: string[];
 }
 
 export interface AdventureSummary {
@@ -103,6 +111,10 @@ export interface AdventureSummary {
   openSeats: number;
   autonomous?: boolean;
   updatedAt: number;
+  /** users the table is waiting on (their turn, or their vote) */
+  waitingOn?: string[];
+  /** user ids playing in this adventure */
+  players?: string[];
 }
 
 export interface ScenarioSummary {
@@ -153,7 +165,12 @@ export type AdventureAction =
   | { kind: "dmAward"; gold?: number; itemId?: string; xp?: number; characterId?: string }
   | { kind: "dmChooseFor"; optionId: string; characterId?: string }
   | { kind: "dmSpawn"; monsterId: string; at: Point }
-  | { kind: "dmEnd"; outcome: "success" | "failure" | "retreat" };
+  | { kind: "dmEnd"; outcome: "success" | "failure" | "retreat" }
+  // the table (Phase 6)
+  | { kind: "chat"; text: string; to?: string }
+  | { kind: "callVote" }
+  | { kind: "dmHp"; characterId: string; amount: number }
+  | { kind: "dmCondition"; characterId: string; condition: string; on: boolean };
 
 export interface NewAdventureRequest {
   scenarioId: string;

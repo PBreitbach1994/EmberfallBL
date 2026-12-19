@@ -776,16 +776,23 @@ wss.on("connection", async (ws, req) => {
   ws.on("message", (raw) => {
     try {
       const msg = JSON.parse(String(raw));
+      if (msg?.type === "unsubscribe" && client.adventureId === msg.adventureId) {
+        client.adventureId = undefined;
+        pushPresence(msg.adventureId);
+        return;
+      }
       if (msg?.type === "subscribe" && typeof msg.adventureId === "string") {
         const adv = store.adventures.get(msg.adventureId);
         const c = adv ? store.campaigns.get(adv.campaignId) : undefined;
         if (!adv || !c || !roleIn(c, user)) return; // only members may watch
+        const was = client.adventureId;
         client.adventureId = msg.adventureId;
-        send(client, { type: "adventure", view: game.view(adv, user.id) });
+        if (was && was !== msg.adventureId) pushPresence(was);
+        pushPresence(msg.adventureId);
       }
     } catch { /* ignore */ }
   });
-  ws.on("close", () => clients.delete(client));
+  ws.on("close", () => { clients.delete(client); pushPresence(client.adventureId); });
 });
 
 function send(c: Client, m: ServerMessage) {
@@ -794,6 +801,9 @@ function send(c: Client, m: ServerMessage) {
 game.broadcast = (adventureId: string, view: (userId: string) => AdventureView) => {
   for (const c of clients) if (c.adventureId === adventureId) send(c, { type: "adventure", view: view(c.user.id) });
 };
+game.presence = (adventureId: string) => [...new Set([...clients].filter((c) => c.adventureId === adventureId).map((c) => c.user.id))];
+// tell the table when someone opens or leaves the adventure
+const pushPresence = (adventureId?: string) => { const a = adventureId ? store.adventures.get(adventureId) : undefined; if (a) game.broadcast(a.id, (uid) => game.view(a, uid)); };
 game.broadcastCampaign = () => { for (const c of clients) send(c, { type: "campaign" }); };
 
 // ---- nightly backups into DATA_DIR/backups (BACKUP_HOURS=0 disables)

@@ -14,6 +14,7 @@ import { addMember, currentCampaignId, newJoinCode } from "./campaigns.js";
 import { Rewards } from "./rewards.js";
 import { ContentService } from "./content.js";
 import { setLoreProvider } from "./dm.js";
+import { CAMP_CHOICES, addChat, castVote, chatFor, forceVote, liveVote, needsVote, voters, VOTE_PATIENCE_MS, applyDamage, heal as healCombatant, type VoteKind } from "@tavern/engine";
 import { ensureCalendar, refreshContracts, registerContracts, rollRumours, DEFAULT_DICE, EMBER_RULES, makeCamp, partyRations, routeToScenario, startTrek, travelDay, trekView } from "@tavern/engine";
 
 /** id of the original single campaign (kept so existing saves carry on) */
@@ -239,7 +240,47 @@ export class Game {
       encounter: adv.encounter,
       log: adv.log.slice(-300),
       thinking: this.thinking.has(adv.id),
+      vote: this.voteView(adv, userId),
+      chat: chatFor(adv, userId).slice(-100),
+      present: this.presence(adv.id),
+      waitingOn: this.waitingOn(adv),
     };
+  }
+
+  /** Who has this adventure open (set by the websocket layer). */
+  presence: (adventureId: string) => string[] = () => [];
+
+  /** The people who vote on the party's choices. */
+  voterIds(adv: AdventureState): string[] {
+    return voters(adv, (id) => {
+      const s = this.store.characters.get(id);
+      const c = adv.encounter?.combatants.find((x) => x.characterId === id);
+      return !!s && !s.dead && !c?.dead;
+    });
+  }
+
+  private voteView(adv: AdventureState, userId: string): AdventureView["vote"] {
+    const v = liveVote(adv);
+    if (!v) return undefined;
+    const vs = this.voterIds(adv);
+    return {
+      kind: v.kind, openedAt: v.openedAt,
+      voters: vs.map((u) => ({ userId: u, name: this.store.users.get(u)?.name ?? "?", optionId: v.votes[u]?.optionId })),
+      canCall: Object.keys(v.votes).length > 0 && (userId === adv.hostUserId || (vs.includes(userId) && Date.now() - v.openedAt >= VOTE_PATIENCE_MS)),
+    };
+  }
+
+  /** Who the table is waiting on: the player whose hero's turn it is in battle, or who hasn't voted yet. */
+  waitingOn(adv: AdventureState): string[] {
+    if (!this.isActive(adv.id)) return [];
+    const enc = adv.encounter;
+    if (enc && enc.status === "active") {
+      const cur = enc.combatants.find((x) => x.id === enc.order[enc.turnIndex]);
+      return cur?.controller.kind === "human" ? [cur.controller.userId] : [];
+    }
+    const v = liveVote(adv);
+    if (v) return this.voterIds(adv).filter((u) => !v.votes[u]);
+    return [];
   }
 
   summaries(campaignId?: string): AdventureSummary[] {
@@ -251,6 +292,8 @@ export class Game {
       .map((a) => ({
         id: a.id, title: a.title, scenarioId: a.scenarioId, status: a.status, dmMode: a.dmMode, openSeats: a.openSeats, autonomous: a.autonomous, updatedAt: a.updatedAt,
         hostName: this.store.users.get(a.hostUserId)?.name ?? "AI",
+        waitingOn: this.waitingOn(a),
+        players: [...new Set([...a.party.filter((p) => p.controller.kind === "human").map((p) => p.userId), ...(a.dmUserId ? [a.dmUserId] : [])])],
         party: a.party.map((p) => { const s = this.store.characters.get(p.characterId)!; return { name: s?.name ?? "?", classId: s?.classId ?? "fighter", level: s?.level ?? 1, controller: p.controller.kind === "human" ? "human" as const : "ai-player" as const }; }),
       }));
   }
@@ -358,7 +401,36 @@ export class Game {
       const inParty = adv.party.some((p) => p.userId === user.id);
       const prevNode = adv.nodeId;
       const prevStatus = adv.status;
-      if (!this.isActive(adv.id) && !action.kind.startsWith("dm")) throw bad("This adventure is over.");
+      if (!this.isActive(adv.id) && !action.kind.startsWith("dm") && action.kind !== "chat") throw bad("This adventure is over.");
+      // party votes: when two or more people share the party, each choice is a vote
+      const ballot = (kind: VoteKind, optionId: string, label: (id: string) => string): { optionId: string; characterId?: string } | null => {
+        if (isDm) return { optionId, characterId };
+        const vs = this.voterIds(adv);
+        if (!needsVote(adv, vs)) return { optionId, characterId };
+        if (!vs.includes(user.id)) throw bad("Your heroes are down; the rest of the party decides.");
+        const who = characterId ? this.store.characters.get(characterId)?.name : undefined;
+        adv.log.push(logEntry("system", `🗳 ${user.name}${who ? ` (${who})` : ""} votes: ${label(optionId)}`));
+        const res = castVote(adv, kind, user.id, optionId, characterId, vs);
+        if (res) adv.log.push(logEntry("system", `🗳 The party has decided: ${label(res.optionId)}`));
+        return res ?? null;
+      };
+      const chooseLabel = (id: string) => visibleOptions(adv, ctx).find((o) => o.id === id)?.label ?? id;
+      const eventLabel = (id: string) => (adv.pendingEvent ? eventOptions(adv, ctx, EVENTS[adv.pendingEvent]).find((o) => o.id === id)?.label : undefined) ?? id;
+      const campLabel = (id: string) => CAMP_CHOICES[id as keyof typeof CAMP_CHOICES]?.name ?? id;
+      const doEvent = async (optionId: string, cid?: string) => {
+        const r = resolveEvent(adv, ctx, EVENTS[adv.pendingEvent!], optionId, cid);
+        if (!r.ok) throw bad(r.error ?? "Can't do that.");
+        await this.afterChange(adv, { prevNode: undefined, prevStatus, announceNode: true });
+      };
+      const doCamp = async (choice: string, cid?: string) => {
+        try { makeCamp(adv, ctx, choice as "rest" | "forage" | "pressOn", cid); } catch (e) { throw bad((e as Error).message); }
+        await this.afterChange(adv, { prevNode, prevStatus });
+      };
+      const doChoose = async (optionId: string, cid?: string) => {
+        const r = chooseOption(adv, ctx, optionId, cid);
+        if (!r.ok) throw bad(r.error ?? "Can't do that.");
+        await this.afterChange(adv, { prevNode, prevStatus });
+      };
       if (this.thinking.has(adv.id) && (action.kind === "say" || action.kind === "choose")) throw bad("The DM is still speaking…");
 
       switch (action.kind) {
@@ -366,9 +438,10 @@ export class Game {
           if (!adv.pendingEvent) throw bad("No event to resolve.");
           if (!inParty && !isDm) throw bad("Only party members can choose.");
           const card = EVENTS[adv.pendingEvent];
-          const r = resolveEvent(adv, ctx, card, action.optionId, characterId);
-          if (!r.ok) throw bad(r.error ?? "Can't do that.");
-          await this.afterChange(adv, { prevNode: undefined, prevStatus, announceNode: true });
+          const opt = eventOptions(adv, ctx, card).find((o) => o.id === action.optionId);
+          if (!opt || !opt.available) throw bad("You can't choose that.");
+          const b = ballot("event", action.optionId, eventLabel);
+          if (b) await doEvent(b.optionId, b.characterId);
           break;
         }
         case "travel": {
@@ -395,8 +468,8 @@ export class Game {
           if (!inParty && !isDm) throw bad("Only party members can choose.");
           if (!adv.trek || adv.trek.phase !== "camp") throw bad("It isn't time to make camp.");
           if (!["rest", "forage", "pressOn"].includes(action.choice)) throw bad("Choose how to spend the night.");
-          try { makeCamp(adv, ctx, action.choice, characterId); } catch (e) { throw bad((e as Error).message); }
-          await this.afterChange(adv, { prevNode, prevStatus });
+          const b = ballot("camp", action.choice, campLabel);
+          if (b) await doCamp(b.optionId, b.characterId);
           break;
         }
         case "choose": {
@@ -410,9 +483,36 @@ export class Game {
             adv.log.push(logEntry("dialogue", `${s?.name ?? user.name} wants to: ${opt?.label ?? action.optionId}`, characterId));
             break;
           }
-          const r = chooseOption(adv, ctx, action.optionId, characterId);
-          if (!r.ok) throw bad(r.error ?? "Can't do that.");
-          await this.afterChange(adv, { prevNode, prevStatus });
+          const opt = visibleOptions(adv, ctx).find((o) => o.id === action.optionId);
+          if (!opt || !opt.available) throw bad(opt?.reason ?? "You can't choose that.");
+          const b = ballot("choose", action.optionId, chooseLabel);
+          if (b) await doChoose(b.optionId, b.characterId);
+          break;
+        }
+        case "callVote": {
+          const v = liveVote(adv);
+          if (!v) throw bad("There's no vote to call.");
+          let r;
+          try { r = forceVote(adv, user.id, this.voterIds(adv)); } catch (e) { throw bad((e as Error).message); }
+          if (!r) throw bad("There's no vote to call.");
+          const label = r.kind === "event" ? eventLabel : r.kind === "camp" ? campLabel : chooseLabel;
+          adv.log.push(logEntry("system", `🗳 ${user.name} calls the vote: ${label(r.optionId)}`));
+          if (r.kind === "event") await doEvent(r.optionId, r.characterId);
+          else if (r.kind === "camp") await doCamp(r.optionId, r.characterId);
+          else await doChoose(r.optionId, r.characterId);
+          break;
+        }
+        case "chat": {
+          const text = String(action.text ?? "").trim();
+          if (!text) throw bad("Say something.");
+          let to: string | undefined;
+          if (action.to) {
+            const partyUsers = adv.party.map((p) => p.userId);
+            if (isDm && partyUsers.includes(action.to)) to = action.to;
+            else if (action.to === adv.dmUserId) to = action.to;
+            else throw bad("Whispers go between the DM and a player.");
+          }
+          addChat(adv, { userId: user.id, name: user.name, text, to, toName: to ? this.store.users.get(to)?.name : undefined });
           break;
         }
         case "say": {
@@ -552,6 +652,38 @@ export class Game {
           enc.order.push(c.id);
           enc.xpPool += md.xp;
           enc.log.push(logEntry("system", `A ${md.name} joins the fray!`));
+          break;
+        }
+        case "dmHp": {
+          if (!isDm) throw bad("Only the DM can do that.");
+          const s = this.store.characters.get(action.characterId);
+          if (!s || !adv.party.some((p) => p.characterId === s.id)) throw bad("Not in this party.");
+          const amt = Math.max(-200, Math.min(200, Math.round(Number(action.amount) || 0)));
+          if (!amt) throw bad("How much?");
+          const c = adv.encounter?.combatants.find((x) => x.characterId === s.id);
+          if (c && adv.encounter) {
+            if (amt < 0) applyDamage(adv.encounter, new Rng(), c, -amt, "force", adv.encounter.log);
+            else healCombatant(c, amt, adv.encounter.log, "the DM");
+            this.afterCombatStep(adv);
+          } else {
+            s.hp = Math.max(1, Math.min(s.maxHp, s.hp + amt));
+            this.store.saveCharacter(s);
+          }
+          adv.log.push(logEntry("system", `${amt < 0 ? "💥" : "✚"} The DM ${amt < 0 ? `deals ${-amt} damage to` : `heals ${amt} HP on`} ${s.name}.`, s.id));
+          break;
+        }
+        case "dmCondition": {
+          if (!isDm) throw bad("Only the DM can do that.");
+          const CONDS = ["blinded", "charmed", "deafened", "frightened", "grappled", "incapacitated", "invisible", "paralyzed", "petrified", "poisoned", "prone", "restrained", "stunned", "unconscious"] as const;
+          const cond = CONDS.find((x) => x === action.condition);
+          if (!cond) throw bad("Unknown condition.");
+          const s = this.store.characters.get(action.characterId);
+          if (!s || !adv.party.some((p) => p.characterId === s.id)) throw bad("Not in this party.");
+          const c = adv.encounter?.combatants.find((x) => x.characterId === s.id);
+          const list = c ? c.conditions : s.conditions;
+          const next = action.on ? [...new Set([...list, cond])] : list.filter((x) => x !== cond);
+          if (c) c.conditions = next; else { s.conditions = next; this.store.saveCharacter(s); }
+          adv.log.push(logEntry("system", `${s.name} ${action.on ? "is now" : "is no longer"} ${cond}.`, s.id));
           break;
         }
         case "dmEnd": {

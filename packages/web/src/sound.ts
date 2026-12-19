@@ -72,3 +72,15 @@ export function playWhoosh() {
   const g = a.createGain(); g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(0.3, t + 0.15); g.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
   n.connect(f).connect(g).connect(a.destination); n.start(t); n.stop(t + 0.6);
 }
+
+/** A soft two-note bell: "it's your turn". */
+export function playChime() {
+  const a = audio(); if (!a) return;
+  const t = a.currentTime;
+  for (const [i, f] of [[0, 784], [1, 1047]] as const) {
+    const o = a.createOscillator(); o.type = "triangle"; o.frequency.value = f;
+    const g = a.createGain(); const s = t + i * 0.16;
+    g.gain.setValueAtTime(0.001, s); g.gain.exponentialRampToValueAtTime(0.22, s + 0.02); g.gain.exponentialRampToValueAtTime(0.001, s + 0.6);
+    o.connect(g).connect(a.destination); o.start(s); o.stop(s + 0.65);
+  }
+}

@@ -1,8 +1,9 @@
 // The trek controls shown in the adventure's bottom dock while the party is on the road.
 import { useState } from "react";
+import { VoteChips } from "./table/TablePieces";
 import { PACES, TERRAIN_INFO, WEATHER, type AdventureAction, type Pace, type TrekView } from "@tavern/engine";
 
-export function TrekDock({ trek, canAct, busy, act }: { trek: TrekView; canAct: boolean; busy: boolean; act: (a: AdventureAction) => void }) {
+export function TrekDock({ trek, canAct, busy, act, votes }: { trek: TrekView; canAct: boolean; busy: boolean; act: (a: AdventureAction) => void; votes?: (optionId: string) => string[] }) {
   const [pace, setPace] = useState<Pace>(trek.pace);
   const w = WEATHER[trek.weather];
   const short = trek.rations < trek.mouths;
@@ -37,6 +38,7 @@ export function TrekDock({ trek, canAct, busy, act }: { trek: TrekView; canAct: 
               <span className="choice-label">{o.id === "rest" ? "⛺" : o.id === "forage" ? "🏹" : "🌙"} {o.label}</span>
               <span className="choice-why">{o.blurb}</span>
               <span className="checklabel">{o.note}</span>
+              <VoteChips names={votes?.(o.id) ?? []} />
             </button>
           ))}
         </div>

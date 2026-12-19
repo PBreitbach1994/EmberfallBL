@@ -15,6 +15,8 @@ import { DmPanel, spawnAction } from "./DmPanel";
 import { Icon } from "../components/table/icons";
 import { HexMap } from "../components/art/HexMap";
 import { TrekDock } from "../components/TrekDock";
+import { TableChat, TakeSeat, VoteBanner, VoteChips, copyInvite, votersFor } from "../components/table/TablePieces";
+import { nudge } from "../components/table/TurnAlerts";
 
 export function Adventure({ ctx, id }: { ctx: AppCtx; id: string }) {
   const { view, setView, error } = useAdventure(id);
@@ -29,7 +31,14 @@ export function Adventure({ ctx, id }: { ctx: AppCtx; id: string }) {
   const [text, setText] = useState("");
   const [actorId, setActorId] = useState<string>("");
   const [spawning, setSpawning] = useState<string | null>(null);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [seenChat, setSeenChat] = useState<number | null>(null);
   const me = ctx.user.id;
+  // a nudge when the table starts waiting on you while this tab is in the background
+  const myTurn = !!view?.waitingOn?.includes(me);
+  useEffect(() => { if (myTurn && document.hidden && view) nudge(view.title, view.id); }, [myTurn]);
+  const chatLen = view?.chat?.length ?? 0;
+  useEffect(() => { if (seenChat === null && view) setSeenChat(chatLen); }, [view?.id, chatLen]);
 
   if (error) return <div className="panel error">{error} <button onClick={() => ctx.go({ name: "tavern" })}>Back to the tavern</button></div>;
   if (!view) return <div className="panel">Unrolling the map…</div>;
@@ -75,6 +84,11 @@ export function Adventure({ ctx, id }: { ctx: AppCtx; id: string }) {
           {view.autonomous && <Pill kind="muted">AI party</Pill>}
           {!inParty && <Pill kind="muted">Spectating</Pill>}
           {view.thinking && <span className="thinking">The DM is thinking<span className="dots">…</span></span>}
+          {myTurn && <span className="your-turn">Your turn</span>}
+          <button className="tiny" onClick={() => copyInvite(view.id)} title="Copy a link to this adventure">🔗 Invite</button>
+          <button className="tiny chat-btn" onClick={() => setChatOpen(true)} aria-label="Table talk">
+            💬 Table{chatLen > (seenChat ?? chatLen) ? <span className="rail-badge">{chatLen - (seenChat ?? chatLen)}</span> : null}
+          </button>
           {inParty && !over && view.hostUserId === me && <button className="tiny" onClick={() => { if (confirm("Retreat to Emberfall? The scenario will count as a retreat.")) act({ kind: "retreat" }); }}>Retreat</button>}
         </div>
       </header>
@@ -84,7 +98,7 @@ export function Adventure({ ctx, id }: { ctx: AppCtx; id: string }) {
           const pct = Math.max(0, Math.min(1, p.hp / Math.max(1, p.maxHp)));
           const myComp = p.userId === me;
           return (
-            <div key={p.characterId} className={`party-token ${p.dead ? "dead" : ""} ${p.characterId === actingId ? "acting" : ""}`} title={`${p.name} — L${p.level} ${CLASSES[p.classId]?.name ?? ""} · AC ${p.ac} · ${p.hp}/${p.maxHp} HP`}>
+            <div key={p.characterId} className={`party-token ${p.dead ? "dead" : ""} ${p.characterId === actingId ? "acting" : ""} ${p.controller === "human" && (view.present ?? []).includes(p.userId) ? "present" : ""}`} title={`${p.name} — L${p.level} ${CLASSES[p.classId]?.name ?? ""} · AC ${p.ac} · ${p.hp}/${p.maxHp} HP`}>
               <div className="token-ring" style={{ ["--hp" as string]: `${pct * 360}deg`, ["--hpc" as string]: pct > 0.5 ? "#6fae5a" : pct > 0.25 ? "#d9a441" : "#c8503f" }}>
                 <Portrait seed={p.characterId} species={speciesId(p.species)} classId={p.classId} size={46} dead={p.dead} />
               </div>
@@ -101,7 +115,8 @@ export function Adventure({ ctx, id }: { ctx: AppCtx; id: string }) {
             </div>
           );
         })}
-        {view.openSeats > 0 && <div className="party-token open-seat"><div className="token-ring empty">+</div><div className="token-text"><strong>Open seat</strong><span className="small muted">{view.openSeats} free — friends join from the map</span></div></div>}
+        {view.dmMode === "human" && view.dmUserId && <div className={`party-token dm-token ${(view.present ?? []).includes(view.dmUserId) ? "present" : ""}`}><div className="token-ring empty">🎲</div><div className="token-text"><strong>Dungeon Master</strong><span className="small muted">{view.dmUserId === me ? "you" : "human DM"}</span></div></div>}
+        {view.openSeats > 0 && <div className="party-token open-seat"><div className="token-ring empty">+</div><div className="token-text"><strong>Open seat</strong><span className="small muted">{view.openSeats} free — share the 🔗 Invite link</span></div></div>}
       </div>
 
       {over && (
@@ -150,9 +165,11 @@ export function Adventure({ ctx, id }: { ctx: AppCtx; id: string }) {
         </aside>
       </div>
 
+      {!inParty && !over && view.openSeats > 0 && <TakeSeat view={view} heroes={ctx.characters} onJoined={(v) => { setView(v); void ctx.refreshCharacters(); }} />}
       {!view.encounter && !over && trek && !view.event && (
         <section className="choice-dock trek-dock" aria-label="The road">
-          <TrekDock trek={trek} canAct={inParty && !busy} busy={busy} act={(a) => act(a)} />
+          <VoteBanner view={view} me={me} act={(a) => act(a)} />
+          <TrekDock trek={trek} canAct={inParty && !busy} busy={busy} act={(a) => act(a)} votes={(id) => votersFor(view, id)} />
         </section>
       )}
       {!view.encounter && !over && (view.event || view.node) && (
@@ -163,12 +180,14 @@ export function Adventure({ ctx, id }: { ctx: AppCtx; id: string }) {
               <span className="npc-chips">{view.node.npcs.map((n) => <span key={n.name} className="npc-chip" title={n.role}>{n.name}</span>)}</span>
             )}
           </div>
+          <VoteBanner view={view} me={me} act={(a) => act(a)} />
           <div className="choice-grid">
             {options.map((o) => (
               <button key={o.id} className="choice-card" disabled={!inParty || !o.available || busy || (isDm && !myMembers.length)} onClick={() => act({ kind: optionKind, optionId: o.id } as AdventureAction)} title={o.reason}>
                 <span className="choice-label">{o.label}</span>
                 {o.check && <span className="checklabel">🎲 {o.check}</span>}
                 {!o.available && o.reason && <span className="choice-why">{o.reason}</span>}
+                <VoteChips names={votersFor(view, o.id)} />
               </button>
             ))}
           </div>
@@ -188,6 +207,7 @@ export function Adventure({ ctx, id }: { ctx: AppCtx; id: string }) {
           )}
         </section>
       )}
+      {chatOpen && <TableChat view={view} me={me} act={(a) => act(a)} onClose={() => setChatOpen(false)} onSeen={(n) => setSeenChat(n)} />}
     </div>
   );
 }

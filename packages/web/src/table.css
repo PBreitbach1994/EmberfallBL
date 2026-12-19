@@ -472,3 +472,30 @@ button.big { font-size: 1.05rem; padding: 0.6em 1.3em; }
   .town-tabs button { font-size: 0.82rem; padding: 0.4em 0.6em; }
   .hero-chip .small { display: none; }
 }
+
+/* ---------- Phase 6: the shared table ---------- */
+.rail-btn { position: relative; }
+.rail-badge { position: absolute; top: 4px; right: 8px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #c8503f; color: #fff; font: 700 11px/18px system-ui, sans-serif; text-align: center; box-shadow: 0 0 8px rgba(200, 80, 63, 0.7); }
+.chat-btn { position: relative; }
+.chat-btn .rail-badge { top: -7px; right: -7px; }
+.turn-pill { background: linear-gradient(180deg, #c8503f, #8a2f22); color: #fff6e0; border-color: #4a1a10; border-radius: 999px; padding: 0.25em 0.9em; animation: pulse-turn 1.6s ease-in-out infinite; max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes pulse-turn { 0%, 100% { box-shadow: 0 0 0 0 rgba(200, 80, 63, 0.6); } 50% { box-shadow: 0 0 0 6px rgba(200, 80, 63, 0); } }
+.your-turn { color: #fff6e0; background: #8a2f22; border-radius: 999px; padding: 0.1em 0.7em; font-family: var(--display); animation: pulse-turn 1.6s ease-in-out infinite; }
+.party-token.present .token-ring::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; background: #7cc576; border: 2px solid #1a120c; }
+.party-token .token-ring { position: relative; }
+.dm-token .token-ring { display: grid; place-items: center; font-size: 1.3rem; }
+.vote-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6em; padding: 0.45em 0.8em; margin-bottom: 0.5em; border-radius: 10px; background: rgba(217, 180, 90, 0.12); border: 1px solid rgba(217, 180, 90, 0.45); }
+.vote-chips { display: flex; flex-wrap: wrap; gap: 0.25em; margin-top: 0.3em; }
+.vote-chip { font-size: 0.75rem; padding: 0.05em 0.5em; border-radius: 999px; background: #3a2a14; border: 1px solid #d9b45a; color: #f3dfa8; }
+.chat-lines { display: flex; flex-direction: column; gap: 0.5em; }
+.chat-line { padding: 0.4em 0.65em; border-radius: 10px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.07); max-width: 92%; }
+.chat-line.mine { align-self: flex-end; background: rgba(242, 162, 91, 0.12); border-color: rgba(242, 162, 91, 0.3); }
+.chat-line.whisper { border-style: dashed; border-color: #9a7ad0; background: rgba(154, 122, 208, 0.12); }
+.chat-compose { display: flex; gap: 0.4em; width: 100%; flex-wrap: wrap; }
+.chat-compose input { flex: 1; min-width: 10ch; }
+.take-seat { margin: 0.6em 0; padding: 0.9em 1em; border-radius: 12px; border: 1px solid var(--ember); background: linear-gradient(180deg, #2c1f14, #1d150e); }
+.take-seat h2 { margin: 0.1em 0 0.5em; }
+.seat-heroes { display: flex; flex-wrap: wrap; gap: 0.5em; }
+.seat-hero { display: inline-flex; align-items: center; gap: 0.5em; padding: 0.3em 0.8em 0.3em 0.3em; border-radius: 999px; }
+.dm-party-list { list-style: none; padding: 0; display: grid; gap: 0.35em; }
+.dm-party-list li { display: flex; justify-content: space-between; align-items: center; gap: 0.5em; flex-wrap: wrap; }
