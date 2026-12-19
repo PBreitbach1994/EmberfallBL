@@ -29,6 +29,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const bossAdv = bossRes.view;
   const goto = await api("POST", `/api/adventures/${bossAdv.id}/act`, { action: { kind: "dmGoto", nodeId: "ritual" } }, phill.token);
   if (!goto.view?.encounter) console.log("boss battle did not start:", JSON.stringify(goto).slice(0, 300));
+  // a hero who stays in town for the downtime board, and a town with a few buildings
+  await api("POST", "/api/characters/quick", { name: "Wynn", classId: "rogue", species: "halfling", background: "criminal" }, phill.token);
+  await api("POST", "/api/campaign/edit", { treasury: 400, materials: { timber: 8, iron: 4, herbs: 4 } }, phill.token);
+  for (const id of ["alchemist", "watchtower"]) await api("POST", "/api/town/build", { buildingId: id }, phill.token);
   const browser = await chromium.launch(); const errors = [];
   const session = async (opts, tag, steps) => {
     const ctx = await browser.newContext(opts); const page = await ctx.newPage();
@@ -46,6 +50,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.screenshot({ path: `${OUT}/d-assemble.png` });
     await page.keyboard.press("Escape");
     await go(page, "town", "d-town");
+    await page.locator(".street-card .street-art").nth(1).click(); await sleep(400);
+    await page.screenshot({ path: `${OUT}/d-town-building.png` }); await page.keyboard.press("Escape"); await sleep(200);
+    await page.locator(".street-card.plaza button.primary").first().click(); await sleep(400);
+    await page.screenshot({ path: `${OUT}/d-town-market.png` }); await page.keyboard.press("Escape"); await sleep(200);
+    await page.locator(".town-tabs button", { hasText: "Spend the week" }).click(); await sleep(800);
+    await page.screenshot({ path: `${OUT}/d-town-downtime.png` });
+    await page.locator(".dt-card:not([disabled])", { hasText: "Labour" }).click(); await sleep(400);
+    await page.screenshot({ path: `${OUT}/d-town-downtime-options.png` });
+    await page.locator(".dt-options button").first().click(); await sleep(900);
+    await page.screenshot({ path: `${OUT}/d-town-downtime-result.png` });
+    await page.locator(".town-tabs button", { hasText: "Friends" }).click(); await sleep(400);
+    await page.screenshot({ path: `${OUT}/d-town-people.png` });
     await go(page, "journal", "d-journal");
     for (const tab of ["Threats", "Factions", "People"]) { await page.locator(".book .tabs button", { hasText: tab }).click(); await sleep(300); await page.screenshot({ path: `${OUT}/d-journal-${tab.toLowerCase()}.png` }); }
     await go(page, "tavern");
@@ -65,6 +81,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
   await session({ ...devices["iPhone 13"] }, "phone", async (page) => {
     await go(page, "tavern", "m-world");
+    await go(page, "town", "m-town");
+    await page.locator(".town-tabs button", { hasText: "Spend the week" }).click(); await sleep(800);
+    await page.screenshot({ path: `${OUT}/m-town-downtime.png` });
     await go(page, `adventure/${trek.id}`, "m-trek");
     await go(page, `adventure/${bossAdv.id}`, "m-boss");
   });

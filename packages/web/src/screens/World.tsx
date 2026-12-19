@@ -34,7 +34,7 @@ export function World({ ctx }: { ctx: AppCtx }) {
 
   return (
     <div className={`world ${pick || listOpen ? "has-drawer" : ""}`}>
-      <HexMap pins={pins} discovered={c.discovered ?? []} selectedId={selected} onPick={(p: MapPin) => { setSelected(p.id); setListOpen(false); }} winter={c.season === "winter"}>
+      <HexMap pins={pins} discovered={c.discovered ?? []} revealed={c.revealed ?? []} selectedId={selected} onPick={(p: MapPin) => { setSelected(p.id); setListOpen(false); }} winter={c.season === "winter"}>
         <div className="world-hud">
           <div className="hud-card">
             <div className="hud-title">{c.name}</div>

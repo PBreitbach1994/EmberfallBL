@@ -196,6 +196,7 @@ const SIGN: Record<string, string> = {
   tavern: "M-4 -3 H4 L3 4 H-3 Z", smithy: "M-5 1 H5 L3 4 H-3 Z M-2 -4 H2 V1 H-2 Z", temple: "M0 -5 V5 M-4 -1 H4",
   alchemist: "M-2 -5 H2 V-1 L4 4 H-4 L-2 -1 Z", trainingYard: "M-5 5 L5 -5 M5 5 L-5 -5", watchtower: "M-3 5 L0 -5 L3 5",
   library: "M-5 -4 H-1 V4 H-5 Z M1 -4 H5 V4 H1 Z", bank: "M0 -5 A5 5 0 1 0 0.1 -5 Z",
+  palisade: "M-4 5 V-2 L-3 -5 L-2 -2 V5 M2 5 V-2 L3 -5 L4 -2 V5 M-5 1 H5",
 };
 
 export function BuildingArt({ id, level, max }: { id: string; level: number; max: number }) {

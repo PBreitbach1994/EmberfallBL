@@ -122,7 +122,7 @@ export function Adventure({ ctx, id }: { ctx: AppCtx; id: string }) {
             <article className="story-page">
               {trek ? (
                 <div className="trek-map">
-                  <HexMap pins={[]} onPick={() => undefined} discovered={ctx.campaign?.campaign.discovered ?? []} winter={ctx.campaign?.campaign.season === "winter"} zoom={0.5}
+                  <HexMap pins={[]} onPick={() => undefined} discovered={ctx.campaign?.campaign.discovered ?? []} revealed={ctx.campaign?.campaign.revealed ?? []} winter={ctx.campaign?.campaign.season === "winter"} zoom={0.5}
                     route={{ path: trek.route, at: trek.at, destination: trek.destination }} />
                 </div>
               ) : (

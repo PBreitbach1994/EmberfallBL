@@ -73,10 +73,12 @@ function curve(points: { x: number; y: number }[]): string {
 
 export interface MapRoute { path: { q: number; r: number }[]; at: number; destination: string }
 
-export function HexMap({ pins, selectedId, onPick, winter, children, discovered, route, zoom = 0.82 }: {
+export function HexMap({ pins, selectedId, onPick, winter, children, discovered, revealed, route, zoom = 0.82 }: {
   pins: MapPin[]; selectedId?: string | null; onPick: (pin: MapPin) => void; winter?: boolean; children?: ReactNode;
   /** landmark ids the company has found; others show as unexplored */
   discovered?: string[];
+  /** landmarks marked on the map by research or the watchtower (named, but not yet visited) */
+  revealed?: string[];
   /** a party's trek: the road walked, where they are, and where they're going */
   route?: MapRoute;
   /** how much of the map's width to show at first */
@@ -202,10 +204,12 @@ export function HexMap({ pins, selectedId, onPick, winter, children, discovered,
         <g className="hm-landmarks">
           {LANDMARKS.map((l) => {
             const c = hexCenter(l.q, l.r);
-            const known = !discovered || discovered.includes(l.id);
+            const visited = !discovered || discovered.includes(l.id);
+            const marked = !visited && !!revealed?.includes(l.id);
+            const known = visited || marked;
             return (
-              <g key={l.id} transform={`translate(${c.x} ${c.y})`} className={`lm lm-${l.kind} ${known ? "" : "lm-unknown"}`}>
-                <title>{known ? `${l.name} — ${l.description}` : "Unexplored — travel near it to find out what's here"}</title>
+              <g key={l.id} transform={`translate(${c.x} ${c.y})`} className={`lm lm-${l.kind} ${known ? "" : "lm-unknown"} ${marked ? "lm-marked" : ""}`}>
+                <title>{visited ? `${l.name} — ${l.description}` : marked ? `${l.name} (marked on your map, not yet visited) — ${l.description}` : "Unexplored — travel near it to find out what's here"}</title>
                 <circle r={3.6} /><text y={1.6}>{known ? ({ ruin: "♜", shrine: "✚", camp: "⛺", crossing: "⚓", tower: "♖", stones: "⁂" } as Record<string, string>)[l.kind] : "?"}</text>
                 {known && discovered && <text y={7.2} className="lm-name">{l.name}</text>}
               </g>

@@ -24,7 +24,9 @@ export type Effect =
   // the living world (Phase 3)
   | { kind: "standing"; faction: "watch" | "temple" | "guild" | "goblins" | "hounds" | "river"; amount: number }
   | { kind: "remember"; npc: string; text: string; disposition?: number }
-  | { kind: "clock"; clock: "fog" | "goblins" | "winter" | "flood"; amount: number };
+  | { kind: "clock"; clock: "fog" | "goblins" | "winter" | "flood"; amount: number }
+  // town & downtime (Phase 5): the rival company's renown
+  | { kind: "rival"; amount: number };
 
 export interface Outcome {
   text: string;
@@ -160,6 +162,10 @@ export interface BuildingDef {
 export interface CampaignState {
   /** landmarks the company has found on its treks (ids from LANDMARKS) */
   discovered?: string[];
+  /** landmarks marked on the map by research or the watchtower, not yet visited */
+  revealed?: string[];
+  /** the rival company */
+  rival?: { name: string; leader: string; renown: number; deeds: { week: number; text: string }[]; humbled?: number };
   /** the living world: absolute day (weeks follow from it) */
   day?: number;
   /** faction standing, -3 (hated) .. +3 (allied) */

@@ -190,6 +190,8 @@ export interface CharacterSheet {
   stats: { kills: Record<string, number>; scenariosCompleted: string[]; goldEarned: number; criticals: number; knockouts: number };
   conditions: Condition[];
   exhaustion: number;
+  /** campaign week this hero last spent on a downtime activity */
+  downtimeWeek?: number;
   createdAt: number;
   /** campaign week the character died (legacy) */
   diedWeek?: number;

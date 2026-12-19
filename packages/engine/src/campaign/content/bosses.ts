@@ -22,6 +22,8 @@ export const BOSSES_BY_NAME: Record<string, BossDef> = {
     phases: [{ at: 0.5, name: "Frost-Mail", text: "Ice spreads across Sir Haldric's armour; his blows fall heavier.", enrage: { hit: 1, dmg: 3 } }] },
   "The Frost-Speaker": { title: "Herald of the Long Winter",
     phases: [{ at: 0.5, name: "Call the Cold", text: "The Frost-Speaker shrieks a word of Primordial, and the air splits into shards of living ice.", summon: [{ monsterId: "iceMephit", count: 2 }] }] },
+  "Captain Vesna Crane": { title: "Captain of the Ashen Banners",
+    phases: [{ at: 0.5, name: "Rally the Banners", text: "Vesna Crane raises her scorched banner. 'On me, Banners! Show them what we're paid for!'", enrage: { hit: 1, dmg: 2 } }] },
   "Grandmother Sedge": { title: "Keeper of the River's Bargains",
     phases: [{ at: 0.5, name: "Sheds Her Skin", text: "Sedge peels off her old skin like a wet coat. Underneath she is taller, greener, and much hungrier.", enrage: { hit: 1, dmg: 2 }, summon: [{ monsterId: "drowned", count: 1 }] }] },
 };

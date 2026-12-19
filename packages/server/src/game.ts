@@ -288,6 +288,9 @@ export class Game {
     });
     adv.openSeats = Math.max(0, Math.min(4, req.openSeats ?? 0));
     for (const p of party) { const s = this.store.characters.get(p.characterId)!; s.activeAdventureId = adv.id; }
+    // a party is on this contract: the rival company won't snatch it
+    const ct = (campaign.contracts ?? []).find((x) => `ct_${x.id}` === scenario.id);
+    if (ct) ct.claimed = true;
     // the trek to the job, across the hex map (jobs in Emberfall itself start right away)
     const actx = { campaign, scenario, characters: this.store.characters };
     if (routeToScenario(scenario.mapPosition, scenario.location).length) {

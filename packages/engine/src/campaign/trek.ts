@@ -6,6 +6,7 @@ import { Rng } from "../dice.js";
 import type { CharacterSheet } from "../types.js";
 import { MONSTERS } from "../data/monsters.js";
 import { goblinsFriendly, houndsScouts } from "./living.js";
+import { watchtowerUp } from "./downtime.js";
 import { longRest } from "../rules/character.js";
 import {
   LANDMARKS, TERRAIN_INFO, TOWN_HEX, hexDistance, hexNeighbors, scenarioHex, worldTileAt, type Landmark, type Terrain,
@@ -212,7 +213,7 @@ export function travelDay(adv: AdventureState, ctx: AdventureContext, pace?: Pac
 
   let event: TravelResult["event"];
   if (!trek.safe) {
-    const chance = DANGER[here.terrain] * p.encounter * w.encounter;
+    const chance = DANGER[here.terrain] * p.encounter * w.encounter * (watchtowerUp(ctx.campaign) ? 0.85 : 1);
     if (rng.next() < chance) event = rng.next() < 0.45 ? "ambush" : "card";
   }
   adv.rngState = rng.state;
@@ -344,6 +345,7 @@ const THEMES: Record<string, { name: string; map: string[]; pool: string[] }> = 
   dead: { name: "The drowned dead", map: MARSH_MAP, pool: ["zombie", "ghoul"] },
   shades: { name: "Shadows from the barrows", map: OPEN_MAP, pool: ["skeleton", "shadow", "wight"] },
   frost: { name: "Hunters of the peaks", map: PEAK_MAP, pool: ["wolf", "iceMephit", "winterWolf"] },
+  rivals: { name: "The Ashen Banners", map: OPEN_MAP, pool: ["scout", "thug", "warriorVeteran"] },
 };
 
 /** Build a road ambush that fits the party: an XP budget from their levels, spent on the terrain's creatures. */
@@ -383,7 +385,7 @@ export const LURK_SPOTS = LURK;
 export { AMBUSH_TEXT };
 
 function ambushFor(t: Terrain, region: string, ctx: AdventureContext, rng: Rng, careful: boolean, party: CharacterSheet[]): EncounterDef {
-  const surprise = careful ? undefined : rng.next() < 0.35 ? "party" as const : undefined;
+  const surprise = careful || watchtowerUp(ctx.campaign) ? undefined : rng.next() < 0.35 ? "party" as const : undefined;
   const id = rng.pick(themesFor(t, region, ctx.campaign));
   const sk = buildSkirmish(id, party.map((p) => p.level), rng);
   return ambush(id, sk.name, sk.map, sk.monsters, surprise);

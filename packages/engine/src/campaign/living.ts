@@ -5,7 +5,8 @@
 import { Rng } from "../dice.js";
 import { LANDMARKS } from "./worldmap.js";
 import type { CampaignState } from "./types.js";
-import { refreshContracts } from "./contracts.js";
+import { postContract, refreshContracts, retireContract } from "./contracts.js";
+import { buildingWeekly, palisadeUp, rivalTick } from "./downtime.js";
 
 // ---------------------------------------------------------------------------------------------
 // Factions
@@ -134,7 +135,7 @@ export function advanceClock(c: CampaignState, id: ClockId, amount: number, note
     const stage = def.stages[p];
     if (!stage) continue;
     notes.push(`⏳ ${def.name}: ${stage.text}`);
-    if (stage.prosperity) c.prosperity = Math.max(0, c.prosperity + stage.prosperity);
+    if (stage.prosperity && !palisadeUp(c)) c.prosperity = Math.max(0, c.prosperity + stage.prosperity);
     if (stage.reputation) c.reputation += stage.reputation;
     if (stage.flag && !c.flags.includes(stage.flag)) c.flags.push(stage.flag);
   }
@@ -169,14 +170,17 @@ export function weeklyTick(c: CampaignState, notes: string[], seed: number) {
     if (!clockActive(c, def)) continue;
     const st = c.clocks?.[def.id];
     if (st && st.progress >= def.max) {
-      notes.push(`⏳ ${def.name}: ${def.full.text}`);
-      if (def.full.prosperity) c.prosperity = Math.max(0, c.prosperity + def.full.prosperity);
+      notes.push(`⏳ ${def.name}: ${def.full.text}${palisadeUp(c) && def.full.prosperity ? " The palisade holds; the town's prosperity is spared." : ""}`);
+      if (def.full.prosperity && !palisadeUp(c)) c.prosperity = Math.max(0, c.prosperity + def.full.prosperity);
       continue;
     }
     advanceClock(c, def.id, 1, notes);
   }
   if (c.flags.includes("c:longWinter") && !c.completedScenarios.includes("rimeQueen")) c.season = "winter";
   storyHooks(c, notes);
+  // the rival company chases work first (the board is topped up after); the bank pays interest
+  rivalTick(c, new Rng(seed ^ 0x51ed), notes, (id) => retireContract(c, id), () => !!postContract(c, new Rng(seed ^ 0x7a11), "rivals"));
+  buildingWeekly(c, notes);
   // the factions post fresh work; stale contracts come down
   for (const ct of refreshContracts(c, new Rng(seed ^ 0x9e3779b9))) notes.push(`📌 New contract: ${ct.title} (${FACTIONS[ct.faction].name})`);
   c.rumours = rollRumours(c, new Rng(seed));

@@ -21,3 +21,4 @@ export * from "./campaign/worldmap.js";
 export * from "./campaign/trek.js";
 export * from "./campaign/living.js";
 export * from "./campaign/contracts.js";
+export * from "./campaign/downtime.js";

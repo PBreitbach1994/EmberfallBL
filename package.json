@@ -16,7 +16,7 @@
     "start": "node packages/server/dist/index.js",
     "test": "npm test -w packages/engine",
     "typecheck": "tsc -p packages/engine --noEmit && tsc -p packages/server --noEmit && tsc -p packages/web --noEmit",
-    "e2e": "node scripts/e2e/trek.mjs && node scripts/e2e/living.mjs",
+    "e2e": "node scripts/e2e/trek.mjs && node scripts/e2e/living.mjs && node scripts/e2e/town.mjs",
     "e2e:ui": "node scripts/e2e/ui-tour.cjs e2e-shots"
   },
   "devDependencies": {

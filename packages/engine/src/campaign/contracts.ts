@@ -3,12 +3,13 @@
 // (or a clever way around it), and an aftermath. They expire if nobody takes them.
 import { Rng } from "../dice.js";
 import { SCENARIOS } from "./content/index.js";
+import { MONSTERS } from "../data/monsters.js";
 import { FACTIONS, standing, type FactionId } from "./living.js";
 import { buildSkirmish, spawnSpots, themesFor } from "./trek.js";
 import { LANDMARKS, TERRAIN_INFO, TOWN_HEX, WORLD_COLS, WORLD_ROWS, WORLD_TILES, hexDistance, type Terrain } from "./worldmap.js";
 import type { CampaignState, Effect, Scenario, SceneNode } from "./types.js";
 
-export type ContractTemplate = "bounty" | "escort" | "relief" | "rescue" | "salvage" | "goblinFavour" | "weir" | "patrol";
+export type ContractTemplate = "bounty" | "escort" | "relief" | "rescue" | "salvage" | "goblinFavour" | "weir" | "patrol" | "rivals";
 
 export interface Contract {
   id: string;               // scenario id is `ct_${id}`
@@ -25,6 +26,8 @@ export interface Contract {
   seed: number;
   patron: string;
   theme: string;
+  /** a party has set out on it (rivals won't take it) */
+  claimed?: boolean;
 }
 
 export const contractScenarioId = (ct: Contract) => `ct_${ct.id}`;
@@ -44,6 +47,10 @@ interface TemplateDef {
   aftermath: (x: Ctx) => string;
   extra?: Effect[];
   themes?: string[];
+  /** only posted by the world (never drawn at random) */
+  special?: boolean;
+  /** a named leader among the foes */
+  boss?: string;
 }
 interface Ctx { place: string; patron: string; foe: string; region: string }
 
@@ -128,9 +135,20 @@ const TEMPLATES: Record<ContractTemplate, TemplateDef> = {
     victory: () => "The heights are clear. You leave a cairn so the Hounds know you came.",
     aftermath: (x) => `${x.patron} pays you Hound wages and calls you "pack" — almost.`,
   },
+  rivals: {
+    faction: "guild", terrains: ["plains", "hills", "farmland"], special: true, patrons: ["Dorna Vell"], themes: ["rivals"], boss: "Captain Vesna Crane",
+    title: (x) => `Put the Ashen Banners in their place near ${x.place}`,
+    hook: (x) => `"The Ashen Banners are 'protecting' my caravans near ${x.place} — for a third of the cargo. Show Vesna Crane this town has better blades." — ${x.patron}`,
+    approach: { label: "Catch the Banners at their toll-camp", skill: "stealth", text: "You're among their tents before the sentries look up." },
+    clever: { label: "Shame Vesna in front of her own company", skill: "intimidation", dc: 15, text: "Vesna Crane looks at her wavering sellswords, spits, and pulls them off the road. It costs her more than a beating would." },
+    arrive: (x) => `A toll-camp straddles the road near ${x.place}, flying grey banners scorched black at the edges. Captain Vesna Crane is waiting with her arms folded.`,
+    victory: () => "Vesna Crane yields, bleeding and furious. 'This isn't over,' she says. It is, for this season.",
+    aftermath: (x) => `${x.patron} pays you, and makes sure every merchant in Emberfall hears who chased the Banners off the road.`,
+    extra: [{ kind: "rival", amount: -3 }, { kind: "reputation", amount: 1 }],
+  },
 };
 
-const FOE_NAMES: Record<string, string> = { wolves: "Wolves", spiders: "Giant spiders", bandits: "Bandits", goblins: "Goblin raiders", dead: "Walking dead", shades: "Barrow shades", frost: "Frost-wolves" };
+const FOE_NAMES: Record<string, string> = { rivals: "The Ashen Banners", wolves: "Wolves", spiders: "Giant spiders", bandits: "Bandits", goblins: "Goblin raiders", dead: "Walking dead", shades: "Barrow shades", frost: "Frost-wolves" };
 
 function placeName(q: number, r: number, region: string, terrain: Terrain): string {
   const near = LANDMARKS.map((l) => ({ l, d: hexDistance(l, { q, r }) })).sort((a, b) => a.d - b.d)[0];
@@ -140,7 +158,7 @@ function placeName(q: number, r: number, region: string, terrain: Terrain): stri
 
 /** Post a new contract for the campaign. */
 export function postContract(c: CampaignState, rng: Rng, template?: ContractTemplate): Contract | undefined {
-  const usable = (Object.keys(TEMPLATES) as ContractTemplate[]).filter((t) => (TEMPLATES[t].when?.(c) ?? true) && standing(c, TEMPLATES[t].faction) > -2);
+  const usable = (Object.keys(TEMPLATES) as ContractTemplate[]).filter((t) => !TEMPLATES[t].special && (TEMPLATES[t].when?.(c) ?? true) && standing(c, TEMPLATES[t].faction) > -2);
   const tpl = template ?? (usable.length ? rng.pick(usable) : undefined);
   if (!tpl) return undefined;
   const def = TEMPLATES[tpl];
@@ -206,7 +224,11 @@ export function contractScenario(ct: Contract): Scenario {
   const sk = buildSkirmish(ct.theme, [ct.level, ct.level, ct.level, ct.level], rng, 1.3, 5);
   const grunt = sk.monsters[0];
   const spots = spawnSpots(sk.map, sk.monsters.length);
-  const monsters = sk.monsters.map((monsterId, i) => ({ monsterId, at: spots[i] }));
+  const monsters: { monsterId: string; at: [number, number]; name?: string }[] = sk.monsters.map((monsterId, i) => ({ monsterId, at: spots[i] }));
+  if (def.boss && monsters.length) {
+    const strongest = monsters.reduce((a, b) => ((MONSTERS[b.monsterId]?.xp ?? 0) > (MONSTERS[a.monsterId]?.xp ?? 0) ? b : a));
+    strongest.name = def.boss;
+  }
   const partyStart: [number, number][] = [[6, 4], [7, 4], [6, 5], [7, 5], [5, 4], [8, 4]];
   const dc = 10 + Math.min(5, ct.level);
   const reward: Effect[] = [{ kind: "standing", faction: ct.faction, amount: 1 }, { kind: "remember", npc: ct.patron, text: `The company did the job: ${ct.title}.`, disposition: 1 }, ...(def.extra ?? [])];

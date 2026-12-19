@@ -5,7 +5,7 @@ import {
   type CampaignView, type CharacterSheet, type ClassId, type CreateCharacterRequest, type ShopItem, type LevelUpRequest,
 } from "@tavern/engine";
 import { BUILDINGS, PERSONAL_QUESTS, SCENARIOS, WORLD } from "@tavern/engine/content";
-import { marketPriceFactor, templeDiscount, scenarioAvailable, EMBER_RULES, hireCost, applyPrepare, copyScroll, ensureSpellbook, planPrepare, scrollId, scrollSpells, type PrepareRequest, MAX_REGULARS, XP_THRESHOLDS, BACKGROUNDS, SPECIES, RAISE_DEAD_DAYS, daysDead, graveMarks, raiseDeadCost, resurrectionCost, reviveSheet } from "@tavern/engine";
+import { buildingStory, doDowntime, downtimeActivities, downtimeUsed, freeRooms, sellFraction, townFolkView, type DowntimeId, marketPriceFactor, templeDiscount, scenarioAvailable, EMBER_RULES, hireCost, applyPrepare, copyScroll, ensureSpellbook, planPrepare, scrollId, scrollSpells, type PrepareRequest, MAX_REGULARS, XP_THRESHOLDS, BACKGROUNDS, SPECIES, RAISE_DEAD_DAYS, daysDead, graveMarks, raiseDeadCost, resurrectionCost, reviveSheet } from "@tavern/engine";
 import { HttpError, type Game } from "./game.js";
 import { aiAvailable } from "./dm.js";
 import { canManage, publicCampaign, roleIn } from "./campaigns.js";
@@ -99,9 +99,35 @@ export class Town {
     c.prosperity += 1;
     const msg = `${def.name} ${level === 0 ? "is built" : `is upgraded to level ${level + 1}`}: ${next.description}`;
     c.chronicle.push({ week: c.week, text: msg });
+    const story = buildingStory(c, buildingId, level + 1, new Rng(crypto.randomInt(2 ** 31)));
+    for (const n of story) c.chronicle.push({ week: c.week, text: n });
     this.store.saveCampaign(c);
-    return msg;
+    return [msg, ...story].join(" ");
   }
+
+  /** What a hero could do with their week in town. */
+  downtimeOptions(user: UserRecord, characterId: string) {
+    const s = this.store.characters.get(characterId);
+    if (!s) throw new HttpError(404, "No such character.");
+    const c = this.campaign;
+    return { characterId, week: c.week, used: downtimeUsed(c, s), away: !!(s.activeAdventureId && this.isActive(s.activeAdventureId)), activities: downtimeActivities(c, s) };
+  }
+
+  /** Spend a hero's week in town. */
+  downtime(user: UserRecord, characterId: string, activity: string, option: string) {
+    const s = this.mine(user, characterId);
+    const c = this.campaign;
+    let res;
+    try { res = doDowntime(c, s, activity as DowntimeId, option, new Rng(crypto.randomInt(2 ** 31))); }
+    catch (e) { throw bad((e as Error).message); }
+    s.gold = Math.round(s.gold * 100) / 100;
+    if (res.chronicle) c.chronicle.push({ week: c.week, text: res.chronicle });
+    this.store.saveCharacter(s);
+    this.store.saveCampaign(c);
+    return { result: res, character: s };
+  }
+
+  townFolk() { return townFolkView(this.campaign); }
 
   private mine(user: UserRecord, characterId: string): CharacterSheet {
     const s = this.store.characters.get(characterId);
@@ -131,7 +157,7 @@ export class Town {
     const s = this.mine(user, characterId);
     const inv = s.inventory.find((i) => i.itemId === itemId && i.qty > 0);
     if (!inv) throw bad("Not in inventory.");
-    const price = Math.floor(itemCost(itemId) / 2 * 100) / 100;
+    const price = Math.floor(itemCost(itemId) * sellFraction(this.campaign) * 100) / 100;
     inv.qty--;
     if (inv.qty <= 0) s.inventory = s.inventory.filter((i) => i !== inv);
     s.gold += price;
@@ -258,7 +284,7 @@ export class Town {
     if (s.dead) throw bad("The dead don't rest. Visit the temple.");
     const notes: string[] = [];
     if (type === "long") {
-      const free = this.services().includes("privateRooms");
+      const free = this.services().includes("privateRooms") || freeRooms(this.campaign);
       const price = free ? 0 : 2;
       if (s.gold < price) throw bad("A room at the Broken Lantern costs 2 gp.");
       s.gold -= price;

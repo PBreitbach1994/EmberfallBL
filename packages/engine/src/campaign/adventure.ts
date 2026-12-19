@@ -17,6 +17,7 @@ import type { CampaignState, Difficulty, Effect, EncounterDef, EventCard, Outcom
 import { SKILL_ABILITY } from "../data/origins.js";
 import type { TrekState } from "./trek.js";
 import { retireContract } from "./contracts.js";
+import { shiftRival, xpBonusFactor } from "./downtime.js";
 import { FACTIONS, advanceClock, advanceDays, meet, remember, scenarioConsequences, shiftStanding, standingTier } from "./living.js";
 
 export interface PartyMember {
@@ -216,6 +217,12 @@ export function applyEffects(adv: AdventureState, ctx: AdventureContext, effects
       case "remember": {
         remember(ctx.campaign, e.npc, e.text, e.disposition ?? 0);
         adv.log.push(logEntry("system", `🧠 ${e.npc} will remember this.`));
+        break;
+      }
+      case "rival": {
+        const notes: string[] = [];
+        shiftRival(ctx.campaign, e.amount, notes);
+        for (const n of notes) adv.log.push(logEntry("system", n));
         break;
       }
       case "clock": {
@@ -541,7 +548,7 @@ export function finish(adv: AdventureState, ctx: AdventureContext, end: "success
   const c = ctx.campaign;
   if (end === "success") {
     adv.status = "complete";
-    applyEffects(adv, ctx, [{ kind: "xp", amount: s.rewards.xp * Math.max(1, sheets.length) }, { kind: "gold", amount: s.rewards.gold }, ...(s.rewards.effects ?? [])]);
+    applyEffects(adv, ctx, [{ kind: "xp", amount: Math.round(s.rewards.xp * Math.max(1, sheets.length) * xpBonusFactor(c)) }, { kind: "gold", amount: s.rewards.gold }, ...(s.rewards.effects ?? [])]);
     if (!c.completedScenarios.includes(s.id)) c.completedScenarios.push(s.id);
     for (const u of s.rewards.unlocks ?? []) if (!c.unlockedScenarios.includes(u)) c.unlockedScenarios.push(u);
     for (const sh of sheets) { if (!sh.stats.scenariosCompleted.includes(s.id)) { sh.stats.scenariosCompleted.push(s.id); bumpQuest(sh, "scenarioDone", 1); } }
